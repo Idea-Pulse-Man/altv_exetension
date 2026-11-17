@@ -37,7 +37,9 @@ the application form shows:
   tick boxes, Yes/No buttons) is answered from the Resume and the job post,
   in short plain answers. A small ChatGPT window opens and closes by itself.
 - **Fixed answers:** relocation **No**; sponsorship **No**; authorised to
-  work **Yes**; salary is the middle of the posted range, or **150000** when
+  work **Yes**; citizenship **U.S. Citizen** (country of citizenship: United
+  States); full-time / part-time student **No**; primary language
+  **English** (a secondary language is left empty); salary is the middle of the posted range, or **150000** when
   none is given; "how did you hear about us" is **Jobright AI** (or a job board
   option); a referrer's name is never written; "I don't wish to answer" is
   chosen whenever a question offers it, except for work authorisation,

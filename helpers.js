@@ -72,6 +72,9 @@ export function questionsPrompt(data, questions, pageText) {
     [a.currentTitle, a.currentCompany].filter(Boolean).join(' at '),
     a.location && `based in ${a.location}`,
     a.noticePeriod && `notice period: ${a.noticePeriod}`,
+    'U.S. citizen',
+    'not a student',
+    'primary language: English',
     'does not want to relocate (move) for work',
   ].filter(Boolean);
   return [
@@ -88,6 +91,7 @@ export function questionsPrompt(data, questions, pageText) {
     `- If the options include one like "I don't wish to answer", "Decline to self-identify" or "Prefer not to say", choose that one.`,
     '- The applicant is authorised to work and never needs visa sponsorship.',
     '- The applicant does not want to relocate: answer "No" to relocating or moving for the job.',
+    '- The applicant is a U.S. citizen (citizenship: "U.S. Citizen"; country of citizenship: United States), is not a student (full-time or part-time: "No"), and their primary language is English. Leave a secondary or other language empty.',
     '- "How did you hear about us": "Jobright AI" if offered, else a job board option; as text, write "Jobright AI".',
     '- Were you referred by someone: "No".',
     '- Yes/no questions about skills or experience: answer truthfully from the Resume.',
