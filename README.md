@@ -1,0 +1,102 @@
+# Romva Apply — Alt+V (Chrome extension)
+
+Fills in job application forms for your romva.space applications, in your
+normal Chrome, with your Profile, your Resume and cover letter, and your own
+signed-in ChatGPT for the form's own questions. **It never submits**: you
+check each form and click Submit yourself.
+
+It uses the same filling as the desktop agent's Apply (`resume_agent`): the
+same in-page script (`apply-fill.js`, a copy of `resume_agent/src/apply-fill.js`)
+and the same ChatGPT rules.
+
+## Install
+
+1. Open `chrome://extensions` and turn on **Developer mode** (top right).
+2. Click **Load unpacked** and choose this `altv` folder.
+3. Sign in to **romva.space** and to **chatgpt.com** in this Chrome.
+4. Refresh any romva.space tab that was already open, so the Apply button can
+   reach the extension.
+5. Check the key: click the extension's icon. The header shows **Alt+V**. If it
+   says *not set* (another extension already uses Alt+V), set it at
+   `chrome://extensions/shortcuts` → *Romva Apply* → *Fill in the application
+   form on this tab*.
+
+## Use
+
+### 1. Apply button
+
+On the romva.space **Applications** page, click a row's **Apply** button
+(the paper plane in *Actions*). The job's page opens in a new tab and, once
+the application form shows:
+
+- **From the Profile:** name, email, phone, LinkedIn/GitHub/website,
+  location and address, current company and title, the cover letter box,
+  work authorisation, sponsorship, relocation, and the voluntary EEO
+  questions. The Resume and cover letter PDFs are attached.
+- **By ChatGPT:** every question still open (text boxes, drop-downs, radios,
+  tick boxes, Yes/No buttons) is answered from the Resume and the job post,
+  in short plain answers. A small ChatGPT window opens and closes by itself.
+- **Fixed answers:** relocation **No**; sponsorship **No**; authorised to
+  work **Yes**; salary is the middle of the posted range, or **150000** when
+  none is given; "how did you hear about us" is **Jobright AI** (or a job board
+  option); a referrer's name is never written; "I don't wish to answer" is
+  chosen whenever a question offers it, except for work authorisation,
+  sponsorship and relocation.
+- A field you have already filled is never changed. A question ChatGPT
+  cannot answer is left empty for you.
+
+A green banner at the bottom of the page says what was filled.
+
+### 2. Sites that need a sign-in or a new account
+
+If the job's page shows a password box, or has no form and says "Sign in" /
+"Create account", **nothing is touched**. The tab stays open, the banner says
+so, and the job is listed under *Waiting for you to sign in* in the popup (the
+icon shows how many are waiting).
+
+### 3. Alt+V
+
+Sign in (or sign up) yourself, go to the application form, and press
+**Alt+V**. The form is filled for that job as in step 1, with ChatGPT answering
+the questions.
+
+- The key works in any tab. The job is the one this tab, or the tab that
+  opened it, was opened for; else the waiting job on the same site; else the
+  one the page names (the company in the site's address or on the page),
+  among the waiting jobs, the open ones and the Drafts ready on romva.space.
+- When that is not clear, the banner lists jobs to choose from. **Nothing is
+  touched until you choose.**
+- On a sign-in page the key only says so; sign in first.
+- Press Alt+V again on any page of a form (the next step of a multi-step form,
+  say) to fill it again.
+- **Fill this tab** in the popup does the same as the key.
+
+### After you submit
+
+When the page says the application was sent, the tab closes by itself.
+Closing a tab yourself also stops it being filled. Nothing is changed on
+romva.space: the status stays **Draft** until you change it.
+
+## Notes
+
+- Ready jobs are Drafts from the last 14 days with a job link and their Resume
+  and cover letter made (`GET /api/auto-make/apply/next`). The Apply button works
+  for any application with a job link.
+- Jobs waiting for a sign-in are remembered for 14 days.
+- If ChatGPT is signed out, the banner says it could not answer and it tries
+  again a minute later.
+- The extension needs access to all sites, to fill forms on any job site.
+- *Romva Resume Maker* (`resume_extension`) makes the Resumes; this extension
+  does Apply. They can be installed together.
+
+## Files
+
+| File | |
+| --- | --- |
+| `manifest.json` | Manifest V3; the `fill-form` command (Alt+V) |
+| `background.js` | the Apply button, filling the tabs, sign-in pages, the key, ChatGPT |
+| `helpers.js` | the ChatGPT prompt for the form's questions, matching a page to its job |
+| `apply-fill.js` | runs in the job page (and its form frames): fills, reads questions, types answers, the banner |
+| `chatgpt.js` | runs in the ChatGPT window: sends the prompt, reads the answer |
+| `site-bridge.js` | runs on romva.space: passes the Apply button to the extension |
+| `popup.html`, `popup.js` | the popup |

@@ -1,0 +1,132 @@
+const DEFAULTS = { apiUrl: 'https://www.romva.space' };
+const $ = (id) => document.getElementById(id);
+
+async function settings() {
+  const { settings: saved } = await chrome.storage.local.get('settings');
+  return { ...DEFAULTS, ...(saved ?? {}) };
+}
+
+async function saveSettings(patch) {
+  await chrome.storage.local.set({ settings: { ...(await settings()), ...patch } });
+}
+
+async function call(path, retried = false) {
+  const { apiUrl } = await settings();
+  const base = apiUrl.replace(/\/+$/, '');
+  const response = await fetch(`${base}${path}`, { credentials: 'include' });
+  if (response.status === 401 && !retried) {
+    await fetch(`${base}/api/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: '{}' });
+    return call(path, true);
+  }
+  if (!response.ok) throw Object.assign(new Error(`${response.status}`), { status: response.status });
+  return response.json();
+}
+
+const time = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+function item(text, button) {
+  const li = document.createElement('li');
+  const row = document.createElement('div');
+  row.className = 'job';
+  const label = document.createElement('span');
+  label.textContent = text;
+  label.title = text;
+  row.append(label);
+  if (button) row.append(button);
+  li.append(row);
+  return li;
+}
+
+function smallButton(text, onClick) {
+  const button = document.createElement('button');
+  button.className = 'link';
+  button.textContent = text;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+async function focusTab(tabId) {
+  try {
+    const tab = await chrome.tabs.update(tabId, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function render() {
+  const current = await settings();
+  $('apiUrl').value = current.apiUrl;
+
+  const [command] = (await chrome.commands.getAll()).filter((c) => c.name === 'fill-form');
+  $('shortcut').textContent = command?.shortcut || 'not set';
+  $('shortcutHelp').hidden = Boolean(command?.shortcut);
+
+  const { jobs = {} } = await chrome.storage.session.get('jobs');
+  const { parked = {}, events = [] } = await chrome.storage.local.get(['parked', 'events']);
+
+  const open = Object.values(jobs);
+  $('openCount').textContent = open.length ? `${open.length} tab(s)` : '';
+  $('open').replaceChildren(
+    ...(open.length
+      ? open.map((job) =>
+          item(`${job.company} — ${job.role}${job.ask ? ' · asking ChatGPT' : ''}`, smallButton('Show', () => focusTab(job.tabId))),
+        )
+      : [item('Nothing. Press Apply on romva.space.')]),
+  );
+
+  const waiting = Object.values(parked).sort((a, b) => b.at - a.at);
+  $('waitCount').textContent = waiting.length ? String(waiting.length) : '';
+  $('waiting').replaceChildren(
+    ...(waiting.length
+      ? waiting.map((job) => {
+          const actions = document.createElement('span');
+          actions.style.display = 'flex';
+          actions.style.gap = '8px';
+          actions.append(
+            smallButton('Open', async () => {
+              if (!(await focusTab(job.tabId))) await chrome.tabs.create({ url: job.jobUrl });
+            }),
+            smallButton('Forget', async () => {
+              await chrome.runtime.sendMessage({ type: 'forget-waiting', bidId: job.bidId });
+              setTimeout(render, 300);
+            }),
+          );
+          return item(`${job.company} — ${job.role}`, actions);
+        })
+      : [item('None.')]),
+  );
+
+  $('events').replaceChildren(
+    ...events.map((event) => {
+      const li = document.createElement('li');
+      li.textContent = `${time(event.at)} ${event.text}`;
+      if (event.kind === 'error') li.className = 'err';
+      if (event.kind === 'warn') li.className = 'warn';
+      return li;
+    }),
+  );
+
+  try {
+    const me = await call('/api/auth/me');
+    $('account').textContent = me?.user?.email ?? me?.email ?? 'signed in';
+    $('account').className = 'ok';
+  } catch (error) {
+    $('account').textContent = error.status === 401 ? 'Not signed in: open romva.space and sign in' : 'Cannot reach romva.space';
+    $('account').className = 'err';
+  }
+}
+
+$('fillTab').addEventListener('click', async () => {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (tab?.id) await chrome.runtime.sendMessage({ type: 'fill-tab', tabId: tab.id });
+  window.close();
+});
+$('openShortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+$('apiUrl').addEventListener('change', async (event) => {
+  await saveSettings({ apiUrl: event.target.value.trim() || DEFAULTS.apiUrl });
+  await render();
+});
+
+void render();

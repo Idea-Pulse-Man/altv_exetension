@@ -1,0 +1,125 @@
+/**
+ * Plain helpers for the background worker: the ChatGPT prompt for a form's
+ * open questions, reading its answer, and finding which job a page is for.
+ * The same rules as the desktop agent (resume_agent/src/apply.js).
+ */
+
+export function hostOf(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+const norm = (text) => String(text ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+const compact = (text) => norm(text).replace(/[^a-z0-9]/g, '');
+
+/** A company name as it shows on its pages: "Honest Health, Inc." → "honest health". */
+function companyKey(name) {
+  return norm(name)
+    .replace(/[,.()&']/g, ' ')
+    .replace(/\b(inc|llc|ltd|limited|corp|corporation|co|company|the|group|holdings|plc|gmbh|technologies|labs)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * The jobs a page is for, from what is on it: the company in the site's
+ * address (3 points), the company named on the page (2), the role named on
+ * it (1). Only the best-scoring jobs, and only when the company was found.
+ */
+export function matchPage(jobs, url, info) {
+  const host = hostOf(url);
+  const labels = host.split(/[.-]/);
+  const text = norm(`${info.title} ${info.text}`);
+  const words = (phrase) => new RegExp(`(^|[^a-z0-9])${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^a-z0-9]|$)`).test(text);
+  const scored = jobs
+    .map((job) => {
+      const key = companyKey(job.company);
+      const tight = compact(key);
+      if (tight.length < 3) return { job, score: 0 };
+      let score = 0;
+      if (labels.includes(tight) || (tight.length >= 5 && compact(host).includes(tight))) score += 3;
+      if (words(key)) score += 2;
+      if (score && job.role && text.includes(norm(job.role))) score += 1;
+      return { job, score };
+    })
+    .filter((s) => s.score >= 2);
+  if (!scored.length) return [];
+  const best = Math.max(...scored.map((s) => s.score));
+  return scored.filter((s) => s.score === best).map((s) => s.job);
+}
+
+/** `data`: what romva.space gives for the application (GET /api/auto-make/apply/:bidId). */
+export function questionsPrompt(data, questions, pageText) {
+  const a = data.applicant ?? {};
+  const lines = questions.flatMap((q) => {
+    const notes = [q.required ? 'required' : 'optional'];
+    if (q.kind === 'text') {
+      notes.push(q.multiline ? 'text box' : 'one line');
+      if (q.maxLength) notes.push(`at most ${q.maxLength} characters`);
+    }
+    if (q.kind === 'one') notes.push('pick one option');
+    if (q.kind === 'many') notes.push('pick every option that applies, as a list');
+    if (q.kind === 'tick') notes.push('a tick box: "Yes" ticks it, "No" leaves it empty');
+    const out = [`- id "${q.id}" (${notes.join(', ')}): ${q.question}`];
+    if (q.options?.length) out.push(`  options: ${q.options.map((o) => JSON.stringify(o)).join(' | ')}`);
+    return out;
+  });
+  const details = [
+    a.fullName,
+    [a.currentTitle, a.currentCompany].filter(Boolean).join(' at '),
+    a.location && `based in ${a.location}`,
+    a.noticePeriod && `notice period: ${a.noticePeriod}`,
+    'does not want to relocate (move) for work',
+  ].filter(Boolean);
+  return [
+    `You are filling in a job application form for the applicant below, who is applying to "${data.role}" at ${data.company}.`,
+    'Answer every question as the applicant, from their Resume and from the job post (what the company does, the role, the work).',
+    '',
+    'Text answers:',
+    '- Simple and plain, like a real person typing it quickly: first person, short sentences, everyday words.',
+    '- Specific: name real things from the Resume (projects, tools, results) and from the job post. No buzzwords or filler ("passionate", "thrilled", "leverage", "excited to", "synergy"), no em dashes, no markdown, no headings.',
+    '- A text box gets 2 to 4 sentences; when the question asks for bullet points, 2 to 4 short lines each starting with "- ". A one-line field gets a few words or a number.',
+    '',
+    'Choices:',
+    '- Answer with the exact text of an option, copied from its list; for "pick every option that applies", a JSON list of option texts.',
+    `- If the options include one like "I don't wish to answer", "Decline to self-identify" or "Prefer not to say", choose that one.`,
+    '- The applicant is authorised to work and never needs visa sponsorship.',
+    '- The applicant does not want to relocate: answer "No" to relocating or moving for the job.',
+    '- "How did you hear about us": "Jobright AI" if offered, else a job board option; as text, write "Jobright AI".',
+    '- Were you referred by someone: "No".',
+    '- Yes/no questions about skills or experience: answer truthfully from the Resume.',
+    '- Tick boxes: "Yes" to confirm the information is true or to accept the privacy notice or terms needed to apply; "No" to newsletters, marketing and job alerts.',
+    '',
+    'Salary / compensation expectations: if the job post or the application page gives a pay range for this role, answer the middle of it (for $120,000 to $180,000, answer 150000); if it gives none, answer 150000. Write a plain number with no "$" or commas, unless the field asks for a range or text; for a choice, pick the option that contains that number.',
+    '',
+    "Never write a referrer's name or email: answer those with an empty string. If any other question needs a fact that is not in the Resume or the details below (a reference, an ID number, a date), or you are not sure, answer with an empty string too: the applicant fills it in.",
+    '',
+    'Reply with only this JSON, in one code block, with an answer for every id:',
+    '{"answers":[{"id":"<id>","answer":"<text, or a list of option texts>"}]}',
+    '',
+    'Questions:',
+    ...lines,
+    '',
+    `Applicant: ${details.join('; ')}.`,
+    '',
+    'Job post:',
+    (data.jobDescription || '(not saved; see the application page below)').slice(0, 12_000),
+    '',
+    'The application page (company details, pay range):',
+    (pageText || '(not available)').slice(0, 8_000),
+    '',
+    'Resume (JSON):',
+    (data.resumeText || '(not available)').slice(0, 12_000),
+  ].join('\n');
+}
+
+export function parseAnswers(text) {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('ChatGPT did not answer with JSON.');
+  const parsed = JSON.parse(text.slice(start, end + 1));
+  return Array.isArray(parsed?.answers) ? parsed.answers : [];
+}
