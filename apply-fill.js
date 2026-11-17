@@ -7,8 +7,7 @@
  * the form and clicks Submit. After that, `submitted()` reports the
  * confirmation page, and the tab is closed by whoever opened it.
  *
- * The same file as the desktop agent's (resume_agent/src/apply-fill.js):
- * change both together.
+ * The only copy: the desktop agent (resume_agent) no longer fills forms.
  *
  *   window.__romvaApply.state()                → { fields, application, password, signIn, sent }
  *   window.__romvaApply.fill(data)             → { filled, files, unfilledRequired, signIn }   (safe to call again)

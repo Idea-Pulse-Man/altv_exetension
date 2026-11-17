@@ -1,7 +1,7 @@
 /**
  * Plain helpers for the background worker: the ChatGPT prompt for a form's
  * open questions, reading its answer, and finding which job a page is for.
- * The same rules as the desktop agent (resume_agent/src/apply.js).
+ * (The desktop agent's Apply, which these came from, has been removed: this is the only copy.)
  */
 
 export function hostOf(url) {

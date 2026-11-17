@@ -5,9 +5,8 @@ normal Chrome, with your Profile, your Resume and cover letter, and your own
 signed-in ChatGPT for the form's own questions. **It never submits**: you
 check each form and click Submit yourself.
 
-It uses the same filling as the desktop agent's Apply (`resume_agent`): the
-same in-page script (`apply-fill.js`, a copy of `resume_agent/src/apply-fill.js`)
-and the same ChatGPT rules.
+This is the only place forms are filled: the desktop agent (`resume_agent`)
+and the Resume extension (`resume_extension`) only make Resumes.
 
 ## Install
 
