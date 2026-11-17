@@ -29,10 +29,18 @@ On the romva.space **Applications** page, click a row's **Apply** button
 (the paper plane in *Actions*). The job's page opens in a new tab and, once
 the application form shows:
 
+- **Files first:** this application's Resume and cover letter PDFs are
+  attached (named as in your Resume folder, e.g.
+  `Jonathan_Bai_Curai_Health_resume.pdf`). Then it waits 8 seconds: many sites
+  (Lever, Ashby…) read the Resume and fill name, phone, current company… from
+  it, so the form matches the Resume. Only the fields still empty are filled
+  after that.
+
 - **From the Profile:** name, email, phone, LinkedIn/GitHub/website,
   location and address, current company and title, the cover letter box,
   work authorisation, sponsorship, relocation, and the voluntary EEO
-  questions. The Resume and cover letter PDFs are attached.
+  questions, wherever the site left them empty. Current company and title
+  are the top job on this application's Resume.
 - **By ChatGPT:** every question still open (text boxes, drop-downs, radios,
   tick boxes, Yes/No buttons) is answered from the Resume and the job post,
   in short plain answers. A small ChatGPT window opens and closes by itself.

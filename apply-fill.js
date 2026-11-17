@@ -709,7 +709,7 @@
 
   async function questions(data) {
     const a = data?.applicant || {};
-    if (passwordShown()) return [];
+    if (passwordShown() || readingFiles()) return []; // asked again once the site has read the Resume
     view.form = view.form || fields().length > 0;
     const found = [];
     let settled = 0;
@@ -931,12 +931,48 @@
 
   // ---- Filling from the Profile ----
 
+  /** How long the site gets to read an attached Resume (and fill fields from it) before anything else is typed. */
+  const READ_FILES_MS = 8000;
+  let filesAttachedAt = 0;
+  const readingFiles = () => Date.now() - filesAttachedAt < READ_FILES_MS;
+
   function fill(data) {
     const a = data.applicant || {};
     view.company = data.company || view.company;
     if (passwordShown()) return { filled: 0, files: 0, unfilledRequired: 0, signIn: true };
     let filled = 0;
     let files = 0;
+
+    // Resume and cover letter first: many sites (Lever, Ashby…) read the Resume
+    // and fill name, phone, current company… from it. Nothing else is typed
+    // until they have, so the form says what the Resume says.
+    const fileInputs = Array.from(document.querySelectorAll('input[type=file]')).filter((el) => !el.disabled);
+    let resumePlaced = false;
+    for (const el of fileInputs) {
+      if (attached.has(el) || (el.files && el.files.length)) {
+        resumePlaced ||= !/cover/.test(describe(el));
+        continue;
+      }
+      const d = describe(el);
+      let file = null;
+      if (/cover/.test(d)) file = data.coverLetter;
+      else if (/resume|\bcv\b|curriculum/.test(d) || !resumePlaced) file = data.resume;
+      if (file) {
+        attach(el, file);
+        attached.add(el);
+        files += 1;
+        if (file === data.resume) resumePlaced = true;
+      }
+    }
+    if (files) filesAttachedAt = Date.now();
+    if (readingFiles()) {
+      view.form = view.form || fields().length > 0;
+      view.files += files;
+      view.note = 'Attached the Resume and cover letter. Waiting for the site to read them, then filling in the rest…';
+      render();
+      return { filled: 0, files, unfilledRequired: 0, signIn: false, waiting: true };
+    }
+    if (view.note.startsWith('Attached the Resume')) view.note = '';
 
     // Text fields and text areas.
     for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=email], input[type=tel], input[type=url], textarea')) {
@@ -994,26 +1030,6 @@
         doneGroups.add(group.key);
         mark(labelElement(chosen.el) || chosen.el);
         filled += 1;
-      }
-    }
-
-    // Resume and cover letter uploads.
-    const fileInputs = Array.from(document.querySelectorAll('input[type=file]')).filter((el) => !el.disabled);
-    let resumePlaced = false;
-    for (const el of fileInputs) {
-      if (attached.has(el) || (el.files && el.files.length)) {
-        resumePlaced ||= !/cover/.test(describe(el));
-        continue;
-      }
-      const d = describe(el);
-      let file = null;
-      if (/cover/.test(d)) file = data.coverLetter;
-      else if (/resume|\bcv\b|curriculum/.test(d) || !resumePlaced) file = data.resume;
-      if (file) {
-        attach(el, file);
-        attached.add(el);
-        files += 1;
-        if (file === data.resume) resumePlaced = true;
       }
     }
 
