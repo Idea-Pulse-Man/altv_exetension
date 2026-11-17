@@ -43,9 +43,14 @@ the application form shows:
   **English** (a secondary language is left empty); salary is the middle of the posted range, or **150000** when
   none is given; "how did you hear about us" is **Jobright AI** (or a job board
   option); a referrer's name is never written (a required referrer box, or
-  one that says "If No, type N/A", gets **N/A**); "I don't wish to answer" is
-  chosen whenever a question offers it, except for work authorisation,
-  sponsorship and relocation.
+  one that says "If No, type N/A", gets **N/A**).
+- **EEO (gender, race, Hispanic/Latino, veteran, disability):** the Profile's
+  answer, in the form's own words ("Asian" → "Asian (Not Hispanic or
+  Latino)", "I am not a veteran" → "I am not a protected veteran"). Only when
+  the Profile leaves one empty or says "Prefer not to say" does it get the
+  form's "Decline to self-identify". Any other question offering "I don't wish
+  to answer" gets that option, except work authorisation, sponsorship and
+  relocation.
 - A field you have already filled is never changed. A question ChatGPT
   cannot answer is left empty for you.
 
