@@ -24,6 +24,7 @@
     input[type=text] { font: inherit; width: 100%; box-sizing: border-box; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--fg); }
     ul, ol { margin: 0; padding: 0 0 0 16px; max-height: 160px; overflow: auto; }
     li { margin: 3px 0; }
+    ul.events { list-style: none; padding: 0; }
     .job { display: flex; justify-content: space-between; gap: 6px; }
     .job span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   </style>
@@ -36,6 +37,11 @@
 
   <section>
     <div class="row"><span>romva.space</span><span id="account" class="muted">…</span></div>
+    <div class="row"><span>ChatGPT</span><span id="chatgpt" class="muted">…</span></div>
+    <div class="row" id="chatgptRow" hidden>
+      <button class="primary" id="chatgptSignIn">Sign in to ChatGPT</button>
+      <span class="muted" id="chatgptHelp">answers the form's questions</span>
+    </div>
     <div id="shortcutHelp" class="warn" hidden>
       No key is set (another extension may use Alt+V).
       <button class="link" id="openShortcuts">Set it in Chrome's shortcuts</button>
@@ -59,7 +65,7 @@
 
   <section>
     <strong>Recent</strong>
-    <ol id="events" class="muted"></ol>
+    <ul id="events" class="muted events"></ul>
   </section>
 
   <section>

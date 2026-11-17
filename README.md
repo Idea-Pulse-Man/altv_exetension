@@ -13,7 +13,8 @@ and the same ChatGPT rules.
 
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
 2. Click **Load unpacked** and choose this `altv` folder.
-3. Sign in to **romva.space** and to **chatgpt.com** in this Chrome.
+3. Sign in to **romva.space** and to **chatgpt.com** in this Chrome. The
+   popup shows both; **Sign in to ChatGPT** there opens the ChatGPT login.
 4. Refresh any romva.space tab that was already open, so the Apply button can
    reach the extension.
 5. Check the key: click the extension's icon. The header shows **Alt+V**. If it
@@ -86,7 +87,8 @@ romva.space: the status stays **Draft** until you change it.
   for any application with a job link.
 - Jobs waiting for a sign-in are remembered for 14 days.
 - If ChatGPT is signed out, the banner says it could not answer and it tries
-  again a minute later.
+  again a minute later. Click the extension's icon → **Sign in to ChatGPT**,
+  log in, and the next try goes through.
 - The extension needs access to all sites, to fill forms on any job site.
 - *Romva Resume Maker* (`resume_extension`) makes the Resumes; this extension
   does Apply. They can be installed together.

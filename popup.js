@@ -22,6 +22,48 @@ async function call(path, retried = false) {
   return response.json();
 }
 
+const CHATGPT_LOGIN = 'https://chatgpt.com/auth/login';
+
+/** Whether this Chrome is signed in to chatgpt.com: 'in' (with the email), 'out', or 'unknown'. */
+async function chatgptStatus() {
+  try {
+    const response = await fetch('https://chatgpt.com/api/auth/session', { credentials: 'include', cache: 'no-store' });
+    if (!response.ok) return { state: 'unknown' };
+    const session = await response.json();
+    return session?.user ? { state: 'in', email: session.user.email } : { state: 'out' };
+  } catch {
+    return { state: 'unknown' };
+  }
+}
+
+async function renderChatgpt() {
+  const [status, { chatgptProblem }] = await Promise.all([chatgptStatus(), chrome.storage.local.get('chatgptProblem')]);
+  const label = $('chatgpt');
+  const button = $('chatgptSignIn');
+  $('chatgptRow').hidden = false;
+  if (status.state === 'in') {
+    label.textContent = status.email ? `Signed in · ${status.email}` : 'Signed in';
+    label.className = 'ok';
+    button.textContent = 'Open ChatGPT';
+    button.className = '';
+    $('chatgptHelp').textContent = '';
+  } else if (status.state === 'out') {
+    label.textContent = 'Not signed in';
+    label.className = 'err';
+    button.textContent = 'Sign in to ChatGPT';
+    button.className = 'primary';
+    $('chatgptHelp').textContent = 'needed to answer the questions';
+  } else {
+    // chatgpt.com did not say (a "verify you are human" check): what the last chat found.
+    label.textContent = !chatgptProblem ? 'Could not check' : /signed in/i.test(chatgptProblem) ? 'Not signed in (last chat)' : 'Last chat failed';
+    label.title = chatgptProblem ?? '';
+    label.className = chatgptProblem ? 'err' : 'muted';
+    button.textContent = 'Sign in to ChatGPT';
+    button.className = chatgptProblem ? 'primary' : '';
+    $('chatgptHelp').textContent = 'opens chatgpt.com';
+  }
+}
+
 const time = (at) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 function item(text, button) {
@@ -123,6 +165,10 @@ $('fillTab').addEventListener('click', async () => {
   if (tab?.id) await chrome.runtime.sendMessage({ type: 'fill-tab', tabId: tab.id });
   window.close();
 });
+$('chatgptSignIn').addEventListener('click', async () => {
+  await chrome.tabs.create({ url: $('chatgpt').className === 'ok' ? 'https://chatgpt.com/' : CHATGPT_LOGIN });
+  window.close();
+});
 $('openShortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
 $('apiUrl').addEventListener('change', async (event) => {
   await saveSettings({ apiUrl: event.target.value.trim() || DEFAULTS.apiUrl });
@@ -130,3 +176,4 @@ $('apiUrl').addEventListener('change', async (event) => {
 });
 
 void render();
+void renderChatgpt();

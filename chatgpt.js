@@ -102,7 +102,7 @@
   async function ask(message) {
     const editor = await waitFor(() => document.querySelector(COMPOSER), 30_000);
     if (!editor) throw new Unavailable('ChatGPT did not load. Check chatgpt.com in this browser (sign in, or a "verify you are human" check).');
-    if (signedOut()) throw new Unavailable('ChatGPT is not signed in in this Chrome. Open chatgpt.com in a tab of this same Chrome window and log in');
+    if (signedOut()) throw new Unavailable('ChatGPT is not signed in in this Chrome. Click the Romva Apply icon, then "Sign in to ChatGPT"');
     if (!(await waitFor(freshChat, 20_000))) throw new Unavailable('ChatGPT did not open a new, empty chat.');
 
     const marker = `Request ${crypto.randomUUID()}`;

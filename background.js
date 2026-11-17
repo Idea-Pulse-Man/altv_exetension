@@ -409,9 +409,12 @@ async function onAnswer(message, sender) {
     return;
   }
   if (message.type === 'chatgpt-error') {
+    // ChatGPT itself (signed out, a "verify you are human" check): the popup shows it by its Sign in button.
+    if (message.unavailable) await chrome.storage.local.set({ chatgptProblem: message.error });
     await askFailed(job, message.error);
     return;
   }
+  await chrome.storage.local.remove('chatgptProblem');
   let answers;
   try {
     answers = parseAnswers(message.answer);
