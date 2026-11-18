@@ -77,7 +77,7 @@ the application form shows:
   clicked. A small ChatGPT window opens and closes by itself.
 - **Fixed answers:** relocation **No**; sponsorship **No** ("require authorization to work" **No**;
   "authorized without the need for sponsorship" **Yes**); convicted of a felony / criminal record **No**;
-  lived in the US (for the last N years) **Yes**; text messages
+  lived in the US (for the last N years) **Yes**; college GPA **3.8** (a list of ranges: the one holding 3.8); text messages
   (SMS) about the application **Yes, I consent**; authorised to
   work **Yes** ("source of your right to work": *Citizen or permanent
   resident*); a country list without the United States: **Other** (its

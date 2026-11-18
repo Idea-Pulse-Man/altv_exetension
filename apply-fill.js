@@ -376,6 +376,10 @@
    * word them differently); a secondary language is left empty.
    */
   function fixedAnswer(d) {
+    // GPA: 3.8 (a list of ranges: the one holding it). A minimum GPA asked as yes / no is not this.
+    if (/\bgpa\b|grade point average/.test(d) && !/(minimum|at least|above|over|or higher|or above)\b/.test(d)) {
+      return ['3.8', '3.8/4.0', '3.80', '3.75 - 4.0', '3.7 - 4.0', '3.6 - 4.0', '3.5 - 4.0', '3.5-4.0', '3.50 - 4.00', '3.5 and above', '3.5+', 'Above 3.5', '3.5 or higher'];
+    }
     // Text messages (SMS) about the application: Yes, you agree to them.
     if (/text messag|\bsms\b/.test(d) && /consent|agree|receive|opt[\s-]?in|updates/.test(d)) {
       return ['Yes', 'Yes, I consent', 'I consent', 'I agree', 'Opt in'];
