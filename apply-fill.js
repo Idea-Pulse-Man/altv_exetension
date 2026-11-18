@@ -19,6 +19,7 @@
  *   window.__romvaApply.notice(text, choices)  → a note in the banner, with buttons [{ value, label }] to choose from
  *   window.__romvaApply.status(s)             → the Romva / ChatGPT status rows in the banner
  *   window.__romvaApply.takePick()             → the banner button clicked, once
+ *   window.__romvaApply.halt(on)               → stopped: fill / questions / answer do nothing, queued pickers are dropped
  *
  * Only empty fields are filled, so calling fill() again as the page renders
  * more of the form never overwrites what the person typed. Gender, race,
@@ -804,6 +805,7 @@
   }
 
   async function questions(data) {
+    if (halted) return [];
     const a = atHome(data?.applicant || {});
     if (passwordShown() || readingFiles()) return []; // asked again once the site has read the Resume
     view.form = view.form || fields().length > 0;
@@ -1023,6 +1025,7 @@
 
   /** Puts ChatGPT's answers in; a field the person has already filled is left alone. */
   async function answer(list) {
+    if (halted) return 0;
     const before = document.activeElement;
     let typed = 0;
     for (const item of list || []) {
@@ -1270,7 +1273,8 @@
    */
   let uiQueue = Promise.resolve();
   function oneAtATime(task) {
-    const run = uiQueue.then(task, task);
+    const go = () => (halted ? undefined : task()); // stopped: what is still waiting its turn is dropped
+    const run = uiQueue.then(go, go);
     uiQueue = run.then(
       () => undefined,
       () => undefined,
@@ -1372,6 +1376,7 @@
   }
 
   function fill(data) {
+    if (halted) return { filled: 0, files: 0, unfilledRequired: 0, stopped: true };
     const a = atHome(data.applicant || {});
     view.company = data.company || view.company;
     if (passwordShown()) return { filled: 0, files: 0, unfilledRequired: 0, signIn: true };
@@ -1569,6 +1574,12 @@
 
   // ---- The banner ----
 
+  /** Stopped from the banner or the stop key: nothing more is typed or picked until started again. */
+  let halted = false;
+  function halt(on) {
+    halted = !!on;
+  }
+
   const view = { company: '', filled: 0, files: 0, unfilledRequired: 0, form: false, note: '', choices: [], status: null };
   let picked = null;
 
@@ -1653,6 +1664,13 @@
       host.attachShadow({ mode: 'open' });
       document.documentElement.appendChild(host);
       makeDraggable(host);
+      // Stop / Start: on press, as the banner redraws every second (a click could land on a redrawn button).
+      host.shadowRoot.addEventListener('pointerdown', (event) => {
+        const button = event.composedPath()[0]?.closest?.('[data-control]');
+        if (!button || event.button !== 0) return;
+        event.preventDefault();
+        control(button.dataset.control);
+      });
     }
     const summary = view.form
       ? `filled ${view.filled} field(s)${view.files ? ` and attached ${view.files} file(s)` : ''}${view.company ? ` for <em>${esc(view.company)}</em>` : ''}.`
@@ -1692,6 +1710,19 @@
     }
   }
 
+  /** The banner's Stop / Start button: told to the extension, which stops or starts filling this tab. */
+  function control(action) {
+    if (action === 'stop') halted = true; // at once, before the extension hears of it
+    try {
+      void chrome.runtime.sendMessage({ type: 'control', action }).catch(() => undefined);
+    } catch {
+      view.note = 'The extension was reloaded: refresh this page.';
+    }
+    if (action === 'stop' && view.status) view.status = { ...view.status, stopped: true };
+    if (action === 'start') view.note = 'Starting…';
+    render();
+  }
+
   // ---- Status: what Romva and ChatGPT are doing (sent by the extension every few seconds) ----
 
   let ticker = null;
@@ -1716,6 +1747,16 @@
     const st = view.status;
     if (!st) return { pill: '', rows: '', border: '#10b981' };
     const now = Date.now();
+    const key = st.key ? ` (${esc(st.key)})` : '';
+    const control = (action, label, color) =>
+      `<button data-control="${action}" style="font:inherit;font-size:12px;cursor:pointer;background:#1e293b;color:${color};border:1px solid #334155;border-radius:6px;padding:3px 10px">${label}${key}</button>`;
+    if (st.stopped) {
+      return {
+        pill: '<span style="float:right;margin-left:8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#0f172a;background:#94a3b8;border-radius:999px;padding:1px 8px">STOPPED</span>',
+        rows: `<div style="margin-top:8px;padding:6px 8px;background:#111c33;border-radius:8px;display:flex;flex-direction:column;gap:3px">${row('Romva', 'idle', '#94a3b8', 'Stopped')}${row('ChatGPT', 'idle', '#94a3b8', 'Stopped')}</div><div style="margin-top:8px">${control('start', '▶ Start', '#34d399')}</div>`,
+        border: '#64748b',
+      };
+    }
     const romva =
       st.romva === 'done'
         ? row('Romva', 'done', '#34d399', 'Done filling')
@@ -1740,9 +1781,10 @@
         ? '<span style="float:right;margin-left:8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#450a0a;background:#f87171;border-radius:999px;padding:1px 8px">RETRYING</span>'
         : '<span style="float:right;margin-left:8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#451a03;background:#fbbf24;border-radius:999px;padding:1px 8px">WORKING</span>';
     const border = st.finished ? '#10b981' : c.stage === 'retry' ? '#f87171' : '#f59e0b';
+    const button = st.finished ? control('start', '↻ Start again', '#e5e7eb') : control('stop', '■ Stop', '#f87171');
     return {
       pill,
-      rows: `<div style="margin-top:8px;padding:6px 8px;background:#111c33;border-radius:8px;display:flex;flex-direction:column;gap:3px">${romva}${chatgpt}</div>`,
+      rows: `<div style="margin-top:8px;padding:6px 8px;background:#111c33;border-radius:8px;display:flex;flex-direction:column;gap:3px">${romva}${chatgpt}</div><div style="margin-top:8px">${button}</div>`,
       border,
     };
   }
@@ -1775,5 +1817,5 @@
     return value;
   }
 
-  window.__romvaApply = { state, fill, submitted, questions, answer, notice, status, takePick };
+  window.__romvaApply = { state, fill, submitted, questions, answer, notice, status, takePick, halt };
 })();

@@ -32,6 +32,17 @@ import { hostOf, matchPage, parseAnswers, questionsPrompt } from './helpers.js';
 const DEFAULTS = { apiUrl: 'https://www.romva.space' };
 const CHAT_URL = 'https://chatgpt.com/?temporary-chat=true';
 const KEY = 'Alt+V';
+/** The stop / start key, as set at chrome://extensions/shortcuts ('' when not set). */
+let stopKey = 'Alt+S';
+async function readStopKey() {
+  try {
+    const list = await chrome.commands.getAll();
+    stopKey = list.find((c) => c.name === 'stop-start')?.shortcut || '';
+  } catch {
+    // kept as it was
+  }
+}
+void readStopKey();
 /** Jobs waiting for a sign-in are remembered this long. */
 const KEEP_DAYS = 14;
 /** After each page load the form is filled again for this long, as it renders more fields. */
@@ -180,6 +191,7 @@ function newJob(job, tabId, manual) {
     readingSince: 0,
     ask: null, // the ChatGPT chat in progress: { requestId, keys, frameIds, count, startedAt, windowId }
     signInNoted: null,
+    stopped: false, // the banner's Stop or the stop key: nothing is filled or asked until started again
     ...freshStatus(),
   };
 }
@@ -199,6 +211,7 @@ function freshStatus() {
 
 /** What Romva and ChatGPT are doing on this tab, for the banner. */
 function statusOf(job) {
+  if (job.stopped) return { stopped: true, key: stopKey };
   const now = Date.now();
   const romva = now >= job.fillUntil ? 'done' : job.romva ?? 'working';
   let chatgpt;
@@ -208,7 +221,7 @@ function statusOf(job) {
   else if (job.questionsChecked) chatgpt = { stage: 'none' };
   else chatgpt = { stage: 'waiting' };
   chatgpt.left = job.leftForYou ?? 0;
-  return { romva, chatgpt, finished: romva === 'done' && (chatgpt.stage === 'done' || chatgpt.stage === 'none') };
+  return { romva, chatgpt, finished: romva === 'done' && (chatgpt.stage === 'done' || chatgpt.stage === 'none'), key: stopKey };
 }
 
 /** The status rows in the tab's banner, sent again only when they change. */
@@ -417,7 +430,7 @@ function answerQuestions(job, frames) {
           ),
         ),
       );
-      if (jobs.get(job.tabId) !== job) return; // closed, or started again meanwhile
+      if (jobs.get(job.tabId) !== job || job.stopped) return; // closed, stopped, or started again meanwhile
       job.tries ??= {};
       // questions() lists only boxes still empty: one ChatGPT answered but that is empty again (the page
       // redrew it, or the answer did not fit) is asked once more.
@@ -447,7 +460,7 @@ function answerQuestions(job, frames) {
 
       const questions = fresh.map(({ frameId, ...q }) => q);
       const windowId = await startChat(questionsPrompt(data, questions, pageText), requestId);
-      if (job.ask?.requestId === requestId) {
+      if (job.ask?.requestId === requestId && !job.stopped) {
         job.ask.windowId = windowId;
         await save();
       } else {
@@ -558,6 +571,10 @@ async function tickJob(job) {
     if (!form) return; // not the form yet: nothing is typed
     job.formSeen = true;
   }
+  if (job.stopped) {
+    await showStatus(job);
+    return;
+  }
   if (password) {
     // The key was pressed on a sign-in page: it is never filled.
     if (job.signInNoted !== job.loadedAt) {
@@ -602,6 +619,40 @@ async function pump() {
   }
 }
 
+/** Every frame of the tab: stopped, or allowed to type again (a frame without apply-fill.js has nothing to stop). */
+async function haltFrames(tabId, on) {
+  await within(
+    chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: (v) => window.__romvaApply?.halt?.(v), args: [on] }),
+    4000,
+  ).catch(() => undefined);
+}
+
+/** The banner's Stop, or the stop key: this tab is left as it is; its ChatGPT chat is closed. */
+async function stopJob(job) {
+  job.stopped = true;
+  const windowId = job.ask?.windowId;
+  const keys = job.ask?.keys ?? [];
+  job.ask = null; // first, so closing its window is not taken for a failed answer
+  job.asked = job.asked.filter((k) => !keys.includes(k));
+  job.askAfter = 0;
+  job.askError = '';
+  if (windowId) await chrome.windows.remove(windowId).catch(() => undefined);
+  await haltFrames(job.tabId, true);
+  await save();
+  job.shownStatus = null;
+  await showStatus(job);
+  await note(`Stopped — ${job.company}`);
+}
+
+/** The stop key: stops a tab being filled; on a tab that is stopped, finished or not filled, starts (as Alt+V). */
+async function onStopKey(tab) {
+  await loaded;
+  if (!tab?.id) return;
+  const job = jobs.get(tab.id);
+  if (job && !job.stopped && !statusOf(job).finished) await stopJob(job);
+  else await onHotkey(tab);
+}
+
 /** Fills `tab` in for this job from now on: the key was pressed there (or the job chosen in its banner). */
 async function start(job, tab) {
   try {
@@ -622,6 +673,7 @@ async function start(job, tab) {
     }
   }
   jobs.set(tab.id, newJob(job, tab.id, true));
+  await haltFrames(tab.id, false); // stopped before: may type again
   await save();
   for (const windowId of chats) await chrome.windows.remove(windowId).catch(() => undefined);
   await notice(tab.id, `For ${job.company} — ${job.role}.`);
@@ -744,9 +796,11 @@ async function onPicked(tab, bidId) {
 // Events
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command !== 'fill-form') return;
-  if (tab) void onHotkey(tab);
-  else void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([active]) => onHotkey(active));
+  const handler = { 'fill-form': onHotkey, 'stop-start': onStopKey }[command];
+  if (!handler) return;
+  void readStopKey(); // changed at chrome://extensions/shortcuts: the banner shows the new one
+  if (tab) void handler(tab);
+  else void chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([active]) => handler(active));
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -757,6 +811,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'chatgpt-answer':
     case 'chatgpt-error':
       void onAnswer(message, sender);
+      break;
+    case 'control': // the banner's Stop / Start button
+      if (sender.tab && message.action === 'stop')
+        void loaded.then(() => {
+          const job = jobs.get(sender.tab.id);
+          return job && !job.stopped ? stopJob(job) : undefined;
+        });
+      else if (sender.tab && message.action === 'start') void onHotkey(sender.tab);
       break;
     case 'picked':
       if (sender.tab) void onPicked(sender.tab, message.bidId);

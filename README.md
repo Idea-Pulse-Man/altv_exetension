@@ -19,7 +19,8 @@ and the Resume extension (`resume_extension`) only make Resumes.
 5. Check the key: click the extension's icon. The header shows **Alt+V**. If it
    says *not set* (another extension already uses Alt+V), set it at
    `chrome://extensions/shortcuts` → *Romva Apply* → *Fill in the application
-   form on this tab*.
+   form on this tab*. The stop key, **Alt+S**, is set there too (*Stop filling
+   this tab (or start again)*).
 
 ## Use
 
@@ -107,6 +108,13 @@ happening now, with a tag at the top right:
 | **WORKING** (amber) | still going: the **Romva** row says *Filling the form…* or *Waiting for the site to read your Resume…*; the **ChatGPT** row says *Waiting for Romva…* or *Answering 3 question(s)… 0:42* (time so far) |
 | **RETRYING** (red) | ChatGPT could not answer (the reason is shown, e.g. signed out); it tries again when the countdown ends |
 | **FINISHED** (green) | Romva is done filling and ChatGPT answered (*Answered 3 of 3*) or had nothing to answer; *N left for you* counts questions still empty after two answers |
+| **STOPPED** (grey) | you pressed **Stop** (or Alt+S): nothing more is typed, picked or asked on this tab, and its ChatGPT window is closed |
+
+**Stop / Start:** the banner's **■ Stop** button, or **Alt+S**, stops filling
+this tab at once; what is already in the form stays. **▶ Start** (or Alt+S
+again) fills it again from the start, the same as Alt+V. Once it is
+FINISHED, the button says **↻ Start again**. A stopped tab stays stopped on
+the form's next pages until you start it.
 
 Pressing Alt+V again, or a new page of the form, starts the status again.
 
