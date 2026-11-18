@@ -527,7 +527,7 @@ async function pump() {
 /** Fills `tab` in for this job from now on: the key was pressed there (or the job chosen in its banner). */
 async function start(job, tab) {
   try {
-    await dataFor(job.bidId);
+    await dataFor(job.bidId, { fresh: true }); // the latest Profile, Resume and current company
   } catch (error) {
     await notice(tab.id, `Romva could not load ${job.company} from romva.space (${error.message}) Nothing was touched; press ${KEY} to try again.`);
     return;
