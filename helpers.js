@@ -114,6 +114,8 @@ export function questionsPrompt(data, questions, pageText) {
     `- Start date or availability to start ("when can you start?", "ideal start date", "availability", "when are you available?"): ${startDateText()}. Notice period: ${a.noticePeriod || 'none'}. (Availability for interviews, hours or shifts is a different question: answer it from the Resume, or leave it empty.)`,
     '- "How did you hear about us": "Jobright AI" if offered, else a job board option; as text, write "Jobright AI".',
     '- Were you referred by someone: "No".',
+    '- A question that only applies "if yes" to an earlier question the applicant answers "No" to (sponsorship, a referral, a current visa…): answer "N/A".',
+    '- OFAC / export control ("are you a citizen or resident of Cuba, Iran, North Korea, Russia, Syria, Sudan…"): "No".',
     '- Yes/no questions about skills or experience: answer truthfully from the Resume.',
     '- Tick boxes: "Yes" to confirm the information is true or to accept the privacy notice or terms needed to apply; "No" to newsletters, marketing and job alerts.',
     '',

@@ -64,7 +64,9 @@ the application form shows:
   **English** (a secondary language is left empty); start date / availability
   to start is **tomorrow**, or the **next Monday** when today is Thursday to
   Sunday (picked in the site's calendar; interview, hours and shift
-  availability are not dates); salary is the middle of the posted range, or **150000** when
+  availability are not dates); OFAC / export control ("a citizen or resident
+  of Cuba, Iran, North Korea, Russia, Syria…?") **No**; "If yes to the
+  previous question… if no, list N/A" **N/A**; salary is the middle of the posted range, or **150000** when
   none is given; "how did you hear about us" is **Jobright AI** (or a job board
   option); a referrer's name is never written (a required referrer box, or
   one that says "If No, type N/A", gets **N/A**).
@@ -82,8 +84,10 @@ the application form shows:
 
   Any other question offering "I don't wish to answer" gets that option,
   except work authorisation, sponsorship and relocation.
-- A field you have already filled is never changed. A question ChatGPT
-  cannot answer is left empty for you.
+- A field you have already filled is never changed. A question still empty
+  after ChatGPT answered (the page redrew the box, or the answer did not fit)
+  is asked once more; after that it is left empty for you. If ChatGPT itself
+  could not answer (signed out), it tries again a minute later.
 
 A green banner at the bottom of the page says what was filled.
 

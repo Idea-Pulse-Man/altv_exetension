@@ -174,7 +174,8 @@ function newJob(job, tabId, manual) {
     formSeen: manual, // the application form has shown (not a sign-in page)
     loadedAt: manual ? now - QUESTIONS_AFTER_MS + 1500 : now, // the key: questions right after the first fill
     fillUntil: now + FILL_FOR_MS,
-    asked: [], // questions already sent to ChatGPT: "kind|question"
+    asked: [], // questions sent to ChatGPT and not yet answered: "kind|question"
+    tries: {}, // "kind|question" → times ChatGPT answered it (a box still empty after 2 is left for the person)
     askAfter: 0,
     readingSince: 0,
     ask: null, // the ChatGPT chat in progress: { requestId, keys, frameIds, count, startedAt, windowId }
@@ -375,7 +376,13 @@ function answerQuestions(job, frames) {
         ),
       );
       if (jobs.get(job.tabId) !== job) return; // closed, or started again meanwhile
-      const fresh = lists.flat().filter((q) => !job.asked.includes(askKey(q))).slice(0, QUESTIONS_PER_ASK);
+      job.tries ??= {};
+      // questions() lists only boxes still empty: one ChatGPT answered but that is empty again (the page
+      // redrew it, or the answer did not fit) is asked once more.
+      const fresh = lists
+        .flat()
+        .filter((q) => !job.asked.includes(askKey(q)) && (job.tries[askKey(q)] ?? 0) < 2)
+        .slice(0, QUESTIONS_PER_ASK);
       if (!fresh.length) return;
       keys = fresh.map(askKey);
       job.asked.push(...keys);
@@ -429,22 +436,29 @@ async function onAnswer(message, sender) {
     await askFailed(job, error.message);
     return;
   }
-  const { frameIds, count, windowId } = job.ask;
+  const { frameIds, count, windowId, keys } = job.ask;
   job.ask = null;
   await chrome.windows.remove(windowId ?? sender.tab?.windowId).catch(() => undefined);
-  await save();
 
   const typed = (
     await Promise.all(
       frameIds.map((frameId) => run(job.tabId, frameId, (list) => window.__romvaApply.answer(list), [answers], 60_000).catch(() => 0)),
     )
   ).reduce((sum, n) => sum + (Number(n) || 0), 0);
+  // Answered: no longer waiting. A box that is still empty shows up in the next questions() and is
+  // asked once more (tries), then left for the person.
+  job.tries ??= {};
+  for (const key of keys) job.tries[key] = (job.tries[key] ?? 0) + 1;
+  job.asked = job.asked.filter((k) => !keys.includes(k));
+  await save();
   await note(`ChatGPT answered ${typed} of ${count} question(s) — ${job.company}`);
   await notice(
     job.tabId,
     typed === count
       ? `ChatGPT answered ${typed} question(s). Check everything, then click Submit.`
-      : `ChatGPT answered ${typed} of ${count} question(s); the rest are left for you.`,
+      : keys.every((k) => job.tries[k] >= 2)
+        ? `ChatGPT answered ${typed} of ${count} question(s); the rest are left for you.`
+        : `ChatGPT answered ${typed} of ${count} question(s); asking again for the rest…`,
   );
 }
 

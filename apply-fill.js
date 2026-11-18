@@ -318,9 +318,11 @@
     if (/\b(full|part)[\s-]?time student\b|\bare you (currently )?an? (current |enrolled )?student\b|\bcurrently (an? )?(student|enrolled)\b|\benrolled (as a student|in (an? )?(school|college|university|degree))/.test(d)) {
       return ['No'];
     }
-    // "Are you a citizen of Cuba, Iran…?" (export control) is not about U.S. citizenship: ChatGPT answers it.
+    // "Are you a citizen or resident of Cuba, Iran…?" (OFAC / export control): a U.S. citizen only, so No.
     // Whole phrases only: `d` may hold the field's option texts ("Other", "Non-U.S. Citizen").
-    if (/sanction|embargo|export control|\bitar\b|\bofac\b|\bcuba\b|\biran\b|north korea|\bsyria\b|crimea/.test(d)) return undefined;
+    if (/sanction|embargo|export control|\bitar\b|\bofac\b|\bcuba\b|\biran\b|north korea|\bsyria\b|crimea|\bsudan\b/.test(d)) {
+      return /citizen|resident|national|born in|reside/.test(d) && !/u\.?s\.? (citizen|person)|united states (citizen|person)/.test(d) ? ['No'] : undefined;
+    }
     if (/dual (citizen|national)|(other|another|additional|second|any) (countr(y|ies)|citizenships?|nationalit(y|ies))\b/.test(d)) return undefined;
     if (/countr(y|ies) of (your )?citizenship|citizenship country|\bnationality\b/.test(d)) {
       return ['United States', 'United States of America', 'USA', 'U.S.'];
@@ -789,6 +791,13 @@
       const asked = norm(question);
       if (el.tagName !== 'TEXTAREA' && !required && !SALARY.test(asked)) continue;
       if (/cover[\s_-]*letter/.test(asked)) continue;
+      // "If yes to the previous question(s)… If no, list N/A": the earlier ones (sponsorship, a visa, a
+      // referral) are answered No, so N/A.
+      if (/^if\s*["“]?yes["”]?\b/.test(asked) && /\bn\/a\b/.test(`${asked} ${describe(el)}`)) {
+        setValue(el, 'N/A');
+        settled += 1;
+        continue;
+      }
       if (REFERRER.test(asked)) {
         const text = referrerText(el, label);
         if (text) {
@@ -1155,9 +1164,12 @@
     return [a.city, state, country].filter((part) => String(part || '').trim()).join(', ');
   }
 
+  /** Asked outright where you are: a location, even when "work location" follows ("…Is this your primary work location?"). */
+  const WHERE_YOU_ARE = /where are you (currently )?(located|based)|where do you (currently )?(live|reside)|your current (location|city)|current location/;
   const isLocation = (el) => {
     const own = norm(`${labelOf(el)} ${el.name || ''} ${el.id || ''} ${el.getAttribute('aria-label') || ''}`);
-    return LOCATION.test(own) && !NOT_LOCATION.test(own);
+    if (/relocat|willing/.test(own)) return false;
+    return WHERE_YOU_ARE.test(own) || (LOCATION.test(own) && !NOT_LOCATION.test(own));
   };
 
   /** Suggestion lists that are not [role=option] (Lever, Google Places…): their items. */
