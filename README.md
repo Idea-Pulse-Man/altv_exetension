@@ -37,7 +37,10 @@ the application form shows:
   after that.
 
 - **From the Profile:** name, email, phone, LinkedIn/GitHub/website,
-  location and address,
+  location and address, current company and title, the cover letter box,
+  work authorisation, sponsorship, relocation, and the voluntary EEO
+  questions, wherever the site left them empty. Current company and title
+  are the top job on this application's Resume.
   - **Phone and email** are always the Profile's: a different number or
     email the site filled in itself is replaced (once; your own edits after
     that are kept). With a country-code picker (🇺🇸 +1) beside the box, the
@@ -48,10 +51,6 @@ the application form shows:
     that suggests places as you type, the city is typed and the suggestion
     for that city and state is picked. "Willing to relocate", "preferred
     work location" and the like are not your location.
-  - and current company and title, the cover letter box,
-  work authorisation, sponsorship, relocation, and the voluntary EEO
-  questions, wherever the site left them empty. Current company and title
-  are the top job on this application's Resume.
 - **By ChatGPT:** every question still open (text boxes, drop-downs, radios,
   tick boxes, Yes/No buttons) is answered from the Resume and the job post,
   in short plain answers. A small ChatGPT window opens and closes by itself.
