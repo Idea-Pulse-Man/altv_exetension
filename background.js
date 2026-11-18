@@ -282,8 +282,15 @@ async function watchPick(tabId) {
       func: () => {
         if (window.__romvaPickWatch) return;
         window.__romvaPickWatch = setInterval(() => {
+          // The extension reloaded since: this page's watcher is stale.
+          if (!chrome.runtime?.id) return clearInterval(window.__romvaPickWatch);
           const picked = window.__romvaApply?.takePick();
-          if (picked) chrome.runtime.sendMessage({ type: 'picked', bidId: picked });
+          if (!picked) return;
+          try {
+            chrome.runtime.sendMessage({ type: 'picked', bidId: picked }).catch(() => undefined);
+          } catch {
+            clearInterval(window.__romvaPickWatch);
+          }
         }, 500);
       },
     })
@@ -694,6 +701,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       });
       break;
   }
+  // Every message is answered, so the sender's promise never fails with "the message port closed".
+  sendResponse({ ok: true });
   return false;
 });
 

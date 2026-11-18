@@ -1,5 +1,7 @@
 const DEFAULTS = { apiUrl: 'https://www.romva.space' };
 const $ = (id) => document.getElementById(id);
+/** A message to the background worker; a failed send is not an error to show (the worker restarts on the next one). */
+const send = (message) => chrome.runtime.sendMessage(message).catch(() => undefined);
 
 async function settings() {
   const { settings: saved } = await chrome.storage.local.get('settings');
@@ -131,7 +133,7 @@ async function render() {
               if (!(await focusTab(job.tabId))) await chrome.tabs.create({ url: job.jobUrl });
             }),
             smallButton('Forget', async () => {
-              await chrome.runtime.sendMessage({ type: 'forget-waiting', bidId: job.bidId });
+              await send({ type: 'forget-waiting', bidId: job.bidId });
               setTimeout(render, 300);
             }),
           );
@@ -162,7 +164,7 @@ async function render() {
 
 $('fillTab').addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (tab?.id) await chrome.runtime.sendMessage({ type: 'fill-tab', tabId: tab.id });
+  if (tab?.id) await send({ type: 'fill-tab', tabId: tab.id });
   window.close();
 });
 $('chatgptSignIn').addEventListener('click', async () => {

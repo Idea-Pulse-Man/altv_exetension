@@ -137,11 +137,25 @@
     throw new Error('ChatGPT had not finished answering after 10 minutes.');
   }
 
+  /**
+   * Sends the result to the extension. After the extension is reloaded (or
+   * updated) this window belongs to the old copy and can no longer reach it:
+   * that is not an error, the chat is simply no longer wanted.
+   */
+  function report(result) {
+    try {
+      if (!chrome.runtime?.id) return;
+      chrome.runtime.sendMessage(result).catch(() => undefined);
+    } catch {
+      // Extension context invalidated.
+    }
+  }
+
   window.__romvaAsk = (message, requestId) => {
     ask(message).then(
-      (answer) => chrome.runtime.sendMessage({ type: 'chatgpt-answer', requestId, answer }),
+      (answer) => report({ type: 'chatgpt-answer', requestId, answer }),
       (error) =>
-        chrome.runtime.sendMessage({
+        report({
           type: 'chatgpt-error',
           requestId,
           error: error?.message ?? String(error),
