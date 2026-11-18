@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Romva Apply (Alt+V)",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "The Apply button on romva.space opens the job and fills in its application form from your Profile and ChatGPT. On sign-in sites, sign in yourself and press Alt+V. You submit.",
   "permissions": [
     "alarms",
@@ -38,6 +38,20 @@
         "mac": "Alt+S"
       },
       "description": "Stop filling this tab (or start again)"
+    },
+    "upload-files": {
+      "suggested_key": {
+        "default": "Alt+D",
+        "mac": "Alt+D"
+      },
+      "description": "Upload the Resume and cover letter on this tab"
+    },
+    "answer-question": {
+      "suggested_key": {
+        "default": "Alt+A",
+        "mac": "Alt+A"
+      },
+      "description": "Answer the question you are in (ChatGPT)"
     }
   },
   "action": {

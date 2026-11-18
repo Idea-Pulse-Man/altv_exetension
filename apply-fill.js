@@ -20,6 +20,8 @@
  *   window.__romvaApply.status(s)             → the Romva / ChatGPT status rows in the banner
  *   window.__romvaApply.takePick()             → the banner button clicked, once
  *   window.__romvaApply.halt(on)               → stopped: fill / questions / answer do nothing, queued pickers are dropped
+ *   window.__romvaApply.uploadFiles(data)      → Alt+D: the Resume / cover letter put in the file boxes now; where there is
+ *                                                none, the "My Computer" button marked: { resume, coverLetter, buttons }
  *
  * Only empty fields are filled, so calling fill() again as the page renders
  * more of the form never overwrites what the person typed. Gender, race,
@@ -596,6 +598,68 @@
   }
 
   const attached = new WeakSet();
+
+  // ---- Alt+D: the Resume and cover letter put in now, on any page (a sign-in page too) ----
+
+  /** A button that opens the file picker: "My Computer", "Upload", "Browse", "Choose file"… (not Google Drive, Dropbox…). */
+  const UPLOAD_BUTTON =
+    /^(my computer|computer|this (computer|device)|from (my |your )?(computer|device)|local (file|drive|device)|device|upload( (a |your )?(file|resume|cv|cover letter|document))?|browse( files)?|choose (a )?file|select (a )?file|attach( (a )?(file|resume|cv|cover letter))?|add (a )?file|drop or select.*|select or drop.*|click to upload.*)$/;
+  const CLOUD = /google drive|dropbox|onedrive|one drive|box\.com|icloud|linkedin|indeed|paste/;
+
+  /** Which file a button or box is for, from the nearest words before it: "Cover letter…" or "…your resume…". */
+  function fileKindBefore(el) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    walker.currentNode = el;
+    for (let i = 0; i < 80 && walker.previousNode(); i += 1) {
+      const text = norm(walker.currentNode.nodeValue);
+      if (!text || el.contains(walker.currentNode)) continue;
+      if (/cover/.test(text)) return 'coverLetter';
+      if (/resume|\bcv\b|curriculum/.test(text)) return 'resume';
+    }
+    return null;
+  }
+
+  /**
+   * Puts the Resume and cover letter in this frame's file boxes now, even ones
+   * already given a file (the person asked). Where there is no file box yet,
+   * the "My Computer" / "Upload" button for each is marked
+   * (data-romva-upload="resume" | "coverLetter"), for the extension to press.
+   */
+  function uploadFiles(data) {
+    const out = { resume: false, coverLetter: false, buttons: [] };
+    for (const el of Array.from(document.querySelectorAll('input[type=file]')).filter((i) => !i.disabled)) {
+      const title = fileTitle(el);
+      const kind = /cover/.test(title)
+        ? 'coverLetter'
+        : /resume|\bcv\b|curriculum/.test(title)
+          ? 'resume'
+          : fileKindBefore(el) ?? (out.resume ? null : 'resume');
+      const file = kind && data[kind];
+      if (!file || out[kind]) continue;
+      attach(el, file);
+      attached.add(el);
+      uploads.set(el, { file, tries: 1, at: Date.now() });
+      out[kind] = true;
+    }
+    for (const el of document.querySelectorAll('[data-romva-upload]')) el.removeAttribute('data-romva-upload');
+    for (const kind of ['resume', 'coverLetter']) {
+      if (out[kind] || !data[kind]) continue;
+      const button = Array.from(document.querySelectorAll('button, a, [role=button], label, [tabindex]')).find((b) => {
+        const text = norm(b.innerText || b.getAttribute('aria-label') || '').replace(/^[^a-z0-9]+/, ''); // "📂 My Computer"
+        return visible(b) && text.length <= 60 && UPLOAD_BUTTON.test(text) && !CLOUD.test(text) && !inChrome(b) && fileKindBefore(b) === kind;
+      });
+      if (button) {
+        button.setAttribute('data-romva-upload', kind);
+        out.buttons.push(kind);
+      }
+    }
+    if (out.resume || out.coverLetter) {
+      view.form = true;
+      view.files += Number(out.resume) + Number(out.coverLetter);
+    }
+    return out;
+  }
+
   const clickedGroups = new WeakSet();
   const doneGroups = new WeakSet();
 
@@ -1036,11 +1100,118 @@
     return { found, settled };
   }
 
+  // ---- Alt+A: the question the person is in, answered now ----
+
+  function focusedElement() {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el && el !== document.body && el !== document.documentElement ? el : null;
+  }
+
+  /**
+   * The question around the focused box (text box, list, radio, tick box,
+   * Yes / No button). One the rules answer (location, EEO, work
+   * authorisation, Place of Residence…) is answered at once:
+   * { done: true, question, answer }. Any other is returned for ChatGPT:
+   * { done: false, item: { id, kind, question, options… } }, and answer()
+   * then puts ChatGPT's answer in, replacing what is there. null: no question
+   * has the focus in this frame.
+   */
+  async function focusedQuestion(data) {
+    if (!document.hasFocus()) return null;
+    const el = focusedElement();
+    if (!el || el.closest('#romva-apply-banner')) return null;
+    // Asked for by the person: done even on a tab they stopped (the extension still fills nothing else there).
+    halted = false;
+    const a = atHome(data?.applicant || {});
+    let entry = null;
+    let keyEl = el;
+    const combo = combos().find((c) => c === el || c.contains(el) || el.contains(c));
+    const buttons = buttonGroups().find((g) => g.buttons.includes(el) || g.parent.contains(el));
+    if (el.type === 'radio') {
+      const radios = radioGroups().find((g) => g.includes(el)) || [el];
+      keyEl = radios[0];
+      entry = { kind: 'one', via: 'radio', members: radios, options: usable(choicesOf(radios)), question: questionAround(radios[0].parentElement, radios) };
+    } else if (el.type === 'checkbox') {
+      const group = checkboxGroups().find((g) => g.members.includes(el)) || { members: [el], key: el };
+      const options = choicesOf(group.members);
+      keyEl = group.key;
+      if (group.members.length > 1) {
+        entry = { kind: 'many', members: group.members, options, question: questionAround(group.key, group.members) };
+      } else {
+        const around = questionAround(el.parentElement, [el]);
+        const label = options[0]?.label || '';
+        entry = { kind: 'tick', el, question: around && !norm(label).includes(around) ? `${around}: ${label}` : label };
+      }
+    } else if (el.tagName === 'SELECT') {
+      entry = { kind: 'one', via: 'select', el, options: usable(optionsOf(el)), question: clean(labelOf(el)) };
+    } else if (combo) {
+      keyEl = combo;
+      const question = clean(labelOf(combo));
+      if (isLocation(combo)) {
+        await oneAtATime(() => fillLocation(combo, a));
+        return { done: true, question, answer: placeText(a) };
+      }
+      const options = await oneAtATime(async () => {
+        const opened = await comboOpen(combo);
+        const read = opened.map((o) => ({ text: norm(o.innerText), label: o.innerText.replace(/\s+/g, ' ').trim() })).filter((o) => o.text);
+        comboClose(combo);
+        return read;
+      });
+      const list = usable(options);
+      if (!list.length && COUNTRY_Q.test(norm(question))) {
+        const ok = await oneAtATime(() => searchPick(combo, ['United States'], usOption));
+        return ok ? { done: true, question, answer: 'United States' } : null;
+      }
+      entry = list.length
+        ? { kind: 'one', via: 'combo', el: combo, options: list, question }
+        : { kind: 'text', via: 'search', el: combo, question };
+    } else if (buttons) {
+      keyEl = buttons.parent;
+      entry = {
+        kind: 'one',
+        via: 'buttons',
+        group: buttons,
+        options: usable(buttons.buttons.map((b) => ({ el: b, text: norm(b.innerText), label: b.innerText.replace(/\s+/g, ' ').trim() }))),
+        question: buttons.question,
+      };
+    } else if (el.matches('textarea, input:not([type]), input[type=text], input[type=number], input[type=email], input[type=tel], input[type=url], input[type=date]')) {
+      const question = clean(labelOf(el));
+      if (isLocation(el)) {
+        await oneAtATime(() => fillLocation(el, a));
+        return { done: true, question, answer: placeText(a) };
+      }
+      if (el.tagName === 'INPUT' && COUNTRY_Q.test(norm(question))) {
+        setValue(el, '');
+        await oneAtATime(() => fillCountry(el));
+        return { done: true, question, answer: 'United States' };
+      }
+      // The Profile's own answer (name, email, phone, LinkedIn…), else ChatGPT.
+      const known = el.tagName === 'INPUT' && textFor(describe(el), el, a, data);
+      if (known) {
+        setValue(el, known);
+        return { done: true, question, answer: known };
+      }
+      entry = { kind: 'text', el, question, maxLength: el.maxLength > 0 ? el.maxLength : null, multiline: el.tagName === 'TEXTAREA' };
+    }
+    if (!entry || !entry.question) return null;
+    entry.force = true;
+    entry.required = true;
+    // A choice the rules answer: no need to ask.
+    if (entry.kind === 'one' && entry.options?.length) {
+      const local = choose(norm(entry.question), entry.options, a);
+      if (local && (await put(entry, [local.label || local.text]))) return { done: true, question: entry.question, answer: local.label || local.text };
+    }
+    const found = [];
+    register(keyEl, entry, found);
+    return { done: false, item: found[0] };
+  }
+
   async function put(entry, values) {
     if (entry.via === 'search') {
       // Typed, and the suggestion that matches ChatGPT's answer picked.
       const el = entry.el;
-      if (!el.isConnected || comboValue(el)) return false;
+      if (!el.isConnected || (!entry.force && comboValue(el))) return false;
       const answerText = values[0];
       return oneAtATime(() =>
         searchPick(el, [answerText], (options) => pick(options.map((o) => ({ el: o, text: norm(o.innerText) })), answerText)?.el ?? null),
@@ -1048,20 +1219,24 @@
     }
     if (entry.kind === 'text') {
       const el = entry.el;
-      if (!el.isConnected || String(el.value || '').trim()) return false;
+      if (!el.isConnected || (!entry.force && String(el.value || '').trim())) return false;
       const text = values.join('\n');
       setValue(el, el.maxLength > 0 ? text.slice(0, el.maxLength) : text);
       return true;
     }
     if (entry.kind === 'tick') {
       const el = entry.el;
+      if (entry.force && el.isConnected && el.checked !== affirmative(values[0])) {
+        el.click(); // Alt+A: ticked or cleared, as answered
+        return true;
+      }
       if (!el.isConnected || el.checked || !affirmative(values[0])) return false;
       el.click();
       mark(labelElement(el) || el);
       return true;
     }
     if (entry.kind === 'many') {
-      if (entry.members.some((m) => m.checked)) return false;
+      if (!entry.force && entry.members.some((m) => m.checked)) return false;
       let wanted = values;
       if (wanted.length === 1 && !pick(entry.options, wanted[0])) wanted = wanted[0].split(/\s*[,;]\s*/);
       let ticked = 0;
@@ -1079,25 +1254,25 @@
     const option = pick(entry.options, values[0]);
     if (!option) return false;
     if (entry.via === 'select') {
-      if (entry.el.value && entry.el.selectedIndex > 0) return false;
+      if (!entry.force && entry.el.value && entry.el.selectedIndex > 0) return false;
       selectOption(entry.el, option);
       return true;
     }
     if (entry.via === 'radio') {
-      if (entry.members.some((r) => r.checked)) return false;
+      if (!entry.force && entry.members.some((r) => r.checked)) return false;
       option.el.click();
       mark(labelElement(option.el) || option.el);
       return true;
     }
     if (entry.via === 'buttons') {
-      if (clickedGroups.has(entry.group.parent) || entry.group.buttons.some(selected)) return false;
+      if (!entry.force && (clickedGroups.has(entry.group.parent) || entry.group.buttons.some(selected))) return false;
       option.el.click();
       clickedGroups.add(entry.group.parent);
       mark(option.el);
       return true;
     }
     if (entry.via === 'combo') {
-      if (!entry.el.isConnected || comboValue(entry.el)) return false;
+      if (!entry.el.isConnected || (!entry.force && comboValue(entry.el))) return false;
       return comboChoose(entry.el, option.label);
     }
     return false;
@@ -1969,5 +2144,5 @@
     return value;
   }
 
-  window.__romvaApply = { state, fill, submitted, questions, answer, notice, status, takePick, halt };
+  window.__romvaApply = { state, fill, submitted, questions, answer, notice, status, takePick, halt, uploadFiles, focusedQuestion };
 })();

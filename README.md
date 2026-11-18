@@ -19,8 +19,10 @@ and the Resume extension (`resume_extension`) only make Resumes.
 5. Check the key: click the extension's icon. The header shows **Alt+V**. If it
    says *not set* (another extension already uses Alt+V), set it at
    `chrome://extensions/shortcuts` → *Romva Apply* → *Fill in the application
-   form on this tab*. The stop key, **Alt+S**, is set there too (*Stop filling
-   this tab (or start again)*).
+   form on this tab*. The other keys are set there too: **Alt+S** (*Stop
+   filling this tab (or start again)*), **Alt+D** (*Upload the Resume and
+   cover letter on this tab*) and **Alt+A** (*Answer the question you are
+   in*). If Alt+D moves to the address bar instead, set it there.
 
 ## Use
 
@@ -153,6 +155,36 @@ the questions.
 - Press Alt+V again on any page of a form (the next step of a multi-step form,
   say) to fill it again.
 - **Fill this tab** in the popup does the same as the key.
+
+### 4. Alt+D: upload the Resume and cover letter here
+
+When Romva did not attach the files (a page that also asks you to create a
+login, a step that shows its upload later), press **Alt+D** on that page:
+
+- Every upload box on the page gets its file now: the Resume where the page
+  says resume, the cover letter where it says cover letter. Also on a page
+  with a password box, and also a box that already has a file.
+- A page with no upload box yet, only buttons (**My Computer** / Google Drive
+  / Dropbox, **Upload**, **Browse**…): Romva presses *My Computer* (or
+  *Upload*) under the Resume heading, and under the Cover letter heading, and
+  hands the site the PDF instead of opening the file picker.
+- The banner says what was attached, and what had no place on the page.
+
+### 5. Alt+A: answer the question you are in
+
+Click into a question (its text box, its list, one of its radio buttons or
+tick boxes) and press **Alt+A**:
+
+- One with a fixed answer (location, Place of Residence, work authorisation,
+  sponsorship, EEO, text messages, name, email, phone…) is answered at once.
+- Any other is sent to ChatGPT with the job post and your Resume, and its
+  answer is typed in or selected, **replacing** what is there. The banner says
+  *Asking ChatGPT…*, then the answer.
+- It works on any page, also one Romva left alone (a sign-in page) or one you
+  stopped.
+
+Alt+D and Alt+A need to know the job: a tab opened with the Apply button, or
+one where you pressed Alt+V, is known; otherwise press Alt+V first.
 
 ### After you submit
 

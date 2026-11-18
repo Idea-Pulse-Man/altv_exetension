@@ -477,6 +477,7 @@ function answerQuestions(job, frames) {
 /** The ChatGPT page answered (or could not). */
 async function onAnswer(message, sender) {
   await loaded;
+  if (await onSingleAnswer(message, sender)) return;
   const job = [...jobs.values()].find((j) => j.ask?.requestId === message.requestId);
   if (!job) {
     // The job's tab was closed meanwhile: just close the chat.
@@ -668,6 +669,247 @@ async function stopJob(job) {
   await note(`Stopped — ${job.company}`);
 }
 
+// ---------------------------------------------------------------------------
+// Alt+D (upload the files here) and Alt+A (answer the question you are in)
+
+const NO_JOB = `Romva does not know which job this page is for. Press ${KEY} here first (or open the job with its Apply button), then try again.`;
+
+/**
+ * The job this tab is for, without asking: the one filled here, the waiting
+ * one opened in this tab (or the tab that opened it), the only waiting one on
+ * this site, else the only one the page names. null when that is not clear.
+ */
+async function jobForTab(tab) {
+  const active = jobs.get(tab.id);
+  if (active) return active;
+  const waiting = Object.values(parked);
+  const host = hostOf(tab.url);
+  const sameSite = waiting.filter((job) => host && hostOf(job.jobUrl) === host);
+  const opener = tab.openerTabId;
+  const quick =
+    waiting.find((j) => j.tabId === tab.id) ??
+    (opener ? waiting.find((j) => j.tabId === opener) ?? jobs.get(opener) : undefined) ??
+    (sameSite.length === 1 ? sameSite[0] : undefined);
+  if (quick) return quick;
+  const info = await within(
+    chrome.scripting.executeScript({
+      target: { tabId: tab.id, frameIds: [0] },
+      func: () => ({ title: document.title, text: (document.body?.innerText || '').slice(0, 20_000) }),
+    }),
+    4000,
+  ).then((r) => r[0]?.result ?? { title: '', text: '' }, () => ({ title: '', text: '' }));
+  const candidates = new Map();
+  for (const j of [...waiting, ...jobs.values(), ...Object.values(offered)]) candidates.set(j.bidId, j);
+  const matches = matchPage([...candidates.values()], tab.url, info);
+  return matches.length === 1 ? matches[0] : null;
+}
+
+/** The frames of a tab worth looking in: the page, and its frames that are not ads or captchas. */
+async function pageFrames(tabId) {
+  const all = (await chrome.webNavigation.getAllFrames({ tabId }).catch(() => null)) ?? [];
+  return all.filter((f) => /^https?:/i.test(f.url) && (f.frameId === 0 || !SKIP_FRAME.test(f.url)));
+}
+
+/**
+ * Runs in the page's own world: presses the "My Computer" / "Upload" button
+ * marked for `kind`, and when the site asks for a file (input.click(),
+ * showPicker(), showOpenFilePicker()) hands it `file` instead of opening the
+ * file picker. True once the site took it.
+ */
+function pressUploadButton(kind, file) {
+  return new Promise((resolve) => {
+    const button = document.querySelector(`[data-romva-upload="${kind}"]`);
+    if (!button) return resolve(false);
+    const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
+    const picked = new File([bytes], file.name, { type: 'application/pdf' });
+    const proto = HTMLInputElement.prototype;
+    const original = { click: proto.click, showPicker: proto.showPicker, open: window.showOpenFilePicker };
+    let done = false;
+    const restore = () => {
+      proto.click = original.click;
+      if (original.showPicker) proto.showPicker = original.showPicker;
+      if (original.open) window.showOpenFilePicker = original.open;
+      else delete window.showOpenFilePicker;
+    };
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      restore();
+      button.removeAttribute('data-romva-upload');
+      resolve(ok);
+    };
+    const give = (input) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(picked);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      finish(true);
+    };
+    proto.click = function () {
+      if (this.type === 'file' && !done) return give(this);
+      return original.click.call(this);
+    };
+    if (original.showPicker) {
+      proto.showPicker = function () {
+        if (this.type === 'file' && !done) return give(this);
+        return original.showPicker.call(this);
+      };
+    }
+    window.showOpenFilePicker = async () => {
+      setTimeout(() => finish(true), 0);
+      return [{ kind: 'file', name: picked.name, getFile: async () => picked }];
+    };
+    const before = new Set(document.querySelectorAll('input[type=file]'));
+    button.click();
+    // A file box the button only shows (not opened from script): given the file as it appears.
+    setTimeout(() => {
+      if (done) return;
+      const shown = Array.from(document.querySelectorAll('input[type=file]')).find((i) => !before.has(i) && !i.disabled);
+      if (shown) give(shown);
+      else finish(false);
+    }, 2500);
+  });
+}
+
+/** Alt+D: this application's Resume and cover letter put in this page's upload boxes, now. */
+async function onUploadKey(tab) {
+  await loaded;
+  if (!tab?.id || !/^https?:/i.test(tab.url || '') || NOT_A_FORM.test(tab.url)) return;
+  const job = await jobForTab(tab);
+  if (!job) return notice(tab.id, NO_JOB);
+  let data;
+  try {
+    data = await dataFor(job.bidId);
+  } catch (error) {
+    return notice(tab.id, `Romva could not load ${job.company} from romva.space (${error.message})`);
+  }
+  const files = { resume: data.resume ?? null, coverLetter: data.coverLetter ?? null };
+  if (!files.resume && !files.coverLetter) return notice(tab.id, `romva.space has no Resume or cover letter PDF for ${job.company} yet.`);
+  const results = await Promise.all(
+    (await pageFrames(tab.id)).map((f) =>
+      run(tab.id, f.frameId, (d) => window.__romvaApply.uploadFiles(d), [files], 8000).then(
+        (r) => ({ frameId: f.frameId, r }),
+        () => null,
+      ),
+    ),
+  );
+  const done = { resume: false, coverLetter: false };
+  for (const x of results) {
+    done.resume ||= !!x?.r?.resume;
+    done.coverLetter ||= !!x?.r?.coverLetter;
+  }
+  // No file box for it yet: its "My Computer" / "Upload" button pressed, and the file handed over.
+  for (const kind of ['resume', 'coverLetter']) {
+    if (done[kind] || !files[kind]) continue;
+    for (const x of results) {
+      if (!x?.r?.buttons?.includes(kind)) continue;
+      const [out] = await within(
+        chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [x.frameId] }, world: 'MAIN', func: pressUploadButton, args: [kind, files[kind]] }),
+        8000,
+      ).catch(() => [null]);
+      if (out?.result) {
+        done[kind] = true;
+        break;
+      }
+    }
+  }
+  const put = [done.resume && 'Resume', done.coverLetter && 'cover letter'].filter(Boolean);
+  const missed = [files.resume && !done.resume && 'Resume', files.coverLetter && !done.coverLetter && 'cover letter'].filter(Boolean);
+  const text = put.length
+    ? `Attached the ${put.join(' and ')}.${missed.length ? ` No place for the ${missed.join(' or ')} on this page.` : ''}`
+    : 'Romva found no place to upload the Resume on this page (no file box and no "My Computer" / "Upload" button). Click into the page where it goes, or attach it yourself.';
+  await notice(tab.id, text);
+  await note(`Alt+D — ${job.company}: ${text}`, put.length ? 'ok' : 'warn');
+}
+
+/** Alt+A questions sent to ChatGPT: requestId → { tabId, frameId, id, question, windowId, at }. Kept across worker restarts. */
+async function singleAsks() {
+  return (await chrome.storage.session.get('singleAsks')).singleAsks ?? {};
+}
+async function setSingleAsk(requestId, value) {
+  const all = await singleAsks();
+  if (value) all[requestId] = value;
+  else delete all[requestId];
+  await chrome.storage.session.set({ singleAsks: all });
+}
+
+/** Alt+A: the question the person is in, answered now (by the rules, else by ChatGPT). */
+async function onAnswerKey(tab) {
+  await loaded;
+  if (!tab?.id || !/^https?:/i.test(tab.url || '') || NOT_A_FORM.test(tab.url)) return;
+  const job = await jobForTab(tab);
+  if (!job) return notice(tab.id, NO_JOB);
+  let data;
+  try {
+    data = await dataFor(job.bidId);
+  } catch (error) {
+    return notice(tab.id, `Romva could not load ${job.company} from romva.space (${error.message})`);
+  }
+  // Only the frame with the focus answers: the others find no focused question.
+  const found = (
+    await Promise.all(
+      (await pageFrames(tab.id)).map((f) =>
+        run(tab.id, f.frameId, (d) => window.__romvaApply.focusedQuestion(d), [{ applicant: data.applicant ?? {} }], 30_000).then(
+          (r) => (r ? { frameId: f.frameId, ...r } : null),
+          () => null,
+        ),
+      ),
+    )
+  ).find(Boolean);
+  if (!found) return notice(tab.id, 'Click into the question you want answered (its box, list or one of its options), then press Alt+A.');
+  if (found.done) return notice(tab.id, `Answered “${found.question}”: ${found.answer}`);
+
+  const requestId = crypto.randomUUID();
+  await setSingleAsk(requestId, { tabId: tab.id, frameId: found.frameId, id: found.item.id, question: found.item.question, windowId: null, at: Date.now() });
+  await notice(tab.id, `Asking ChatGPT: “${found.item.question}”…`);
+  try {
+    const pageText = await within(
+      chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, func: () => (document.body?.innerText || '').slice(0, 12_000) }),
+      5000,
+    ).then((r) => r[0]?.result ?? '', () => '');
+    const windowId = await startChat(questionsPrompt(data, [found.item], pageText), requestId);
+    const ask = (await singleAsks())[requestId];
+    if (ask) await setSingleAsk(requestId, { ...ask, windowId });
+    else await chrome.windows.remove(windowId).catch(() => undefined); // answered already
+  } catch (error) {
+    await setSingleAsk(requestId, null);
+    await notice(tab.id, `ChatGPT could not answer (${String(error.message).replace(/\.\s*$/, '')}). Press Alt+A to try again.`);
+  }
+}
+
+/** ChatGPT answered an Alt+A question: put in the box it was asked about. False: not an Alt+A question. */
+async function onSingleAnswer(message, sender) {
+  const ask = (await singleAsks())[message.requestId];
+  if (!ask) return false;
+  await setSingleAsk(message.requestId, null);
+  await chrome.windows.remove(ask.windowId ?? sender.tab?.windowId).catch(() => undefined);
+  if (message.type === 'chatgpt-error') {
+    if (message.unavailable) await chrome.storage.local.set({ chatgptProblem: message.error });
+    await notice(ask.tabId, `ChatGPT could not answer (${String(message.error).replace(/\.\s*$/, '')}). Press Alt+A to try again.`);
+    return true;
+  }
+  await chrome.storage.local.remove('chatgptProblem');
+  let reply;
+  try {
+    reply = parseAnswers(message.answer).find((x) => String(x?.id) === ask.id) ?? parseAnswers(message.answer)[0];
+  } catch (error) {
+    await notice(ask.tabId, `ChatGPT's answer could not be read (${error.message}). Press Alt+A to try again.`);
+    return true;
+  }
+  const text = Array.isArray(reply?.answer) ? reply.answer.join(', ') : String(reply?.answer ?? '').trim();
+  if (!text) {
+    await notice(ask.tabId, `ChatGPT had no answer for “${ask.question}”: it needs a fact only you know.`);
+    return true;
+  }
+  const typed = await run(ask.tabId, ask.frameId, (list) => window.__romvaApply.answer(list), [[{ id: ask.id, answer: reply.answer }]], 60_000).catch(() => 0);
+  await notice(
+    ask.tabId,
+    typed ? `Answered “${ask.question}”: ${text}` : `ChatGPT answered “${text}”, but it did not fit the box (the page changed?). Type it yourself, or press Alt+A again.`,
+  );
+  return true;
+}
+
 /** The stop key: stops a tab being filled; on a tab that is stopped, finished or not filled, starts (as Alt+V). */
 async function onStopKey(tab) {
   await loaded;
@@ -820,7 +1062,7 @@ async function onPicked(tab, bidId) {
 // Events
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  const handler = { 'fill-form': onHotkey, 'stop-start': onStopKey }[command];
+  const handler = { 'fill-form': onHotkey, 'stop-start': onStopKey, 'upload-files': onUploadKey, 'answer-question': onAnswerKey }[command];
   if (!handler) return;
   void readStopKey(); // changed at chrome://extensions/shortcuts: the banner shows the new one
   if (tab) void handler(tab);
