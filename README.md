@@ -97,7 +97,8 @@ the application form shows:
   is asked once more; after that it is left empty for you. If ChatGPT itself
   could not answer (signed out), it tries again a minute later.
 
-A banner at the bottom right of the page says what was filled and what is
+A banner at the bottom right of the page (drag it anywhere; it stays there on
+every page until you double-click it to put it back) says what was filled and what is
 happening now, with a tag at the top right:
 
 | Tag | Meaning |

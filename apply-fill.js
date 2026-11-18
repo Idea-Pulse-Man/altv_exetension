@@ -1531,15 +1531,82 @@
     render();
   }
 
+  // ---- Moving the banner: dragged anywhere, remembered for every page; a double-click puts it back ----
+
+  const POSITION_KEY = 'bannerPosition';
+
+  function place(host, pos) {
+    if (!pos) {
+      Object.assign(host.style, { left: 'auto', top: 'auto', right: '16px', bottom: '16px' });
+      return;
+    }
+    // Kept on screen in a smaller window: at least its top-left corner area stays visible.
+    const x = Math.min(Math.max(0, pos.x), Math.max(0, innerWidth - 120));
+    const y = Math.min(Math.max(0, pos.y), Math.max(0, innerHeight - 40));
+    Object.assign(host.style, { left: `${x}px`, top: `${y}px`, right: 'auto', bottom: 'auto' });
+  }
+
+  const store = () => {
+    try {
+      return chrome?.storage?.local ?? null;
+    } catch {
+      return null; // the extension was reloaded: this page's copy has no storage any more
+    }
+  };
+
+  function savePosition(pos) {
+    try {
+      const s = store();
+      if (s) void (pos ? s.set({ [POSITION_KEY]: pos }) : s.remove(POSITION_KEY)).catch(() => undefined);
+    } catch {
+      // not saved: the banner still moves on this page
+    }
+  }
+
+  function makeDraggable(host) {
+    try {
+      store()
+        ?.get(POSITION_KEY)
+        .then((r) => place(host, r?.[POSITION_KEY]), () => undefined);
+    } catch {
+      // stays bottom right
+    }
+    host.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || event.composedPath()[0]?.closest?.('button, a, input, select, textarea')) return;
+      const rect = host.getBoundingClientRect();
+      const dx = event.clientX - rect.left;
+      const dy = event.clientY - rect.top;
+      let pos = null;
+      const move = (e) => {
+        pos = { x: e.clientX - dx, y: e.clientY - dy };
+        place(host, pos);
+      };
+      const up = () => {
+        removeEventListener('pointermove', move, true);
+        removeEventListener('pointerup', up, true);
+        if (pos) savePosition(pos);
+      };
+      addEventListener('pointermove', move, true);
+      addEventListener('pointerup', up, true);
+      event.preventDefault(); // no text selection while dragging
+    });
+    host.addEventListener('dblclick', (event) => {
+      if (event.composedPath()[0]?.closest?.('button, a')) return;
+      place(host, null);
+      savePosition(null);
+    });
+  }
+
   function render() {
     if (!view.form && !view.note && !view.status) return; // nothing to say (a sign-in page, a page still loading)
     let host = document.getElementById('romva-apply-banner');
     if (!host) {
       host = document.createElement('div');
       host.id = 'romva-apply-banner';
-      host.style.cssText = 'position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:360px';
+      host.style.cssText = 'position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:360px;touch-action:none';
       host.attachShadow({ mode: 'open' });
       document.documentElement.appendChild(host);
+      makeDraggable(host);
     }
     const summary = view.form
       ? `filled ${view.filled} field(s)${view.files ? ` and attached ${view.files} file(s)` : ''}${view.company ? ` for <em>${esc(view.company)}</em>` : ''}.`
@@ -1566,8 +1633,8 @@
     const st = statusHtml();
     host.shadowRoot.innerHTML = `
       <style>@keyframes romva-spin{to{transform:rotate(360deg)}}</style>
-      <div style="font:13px/1.45 system-ui,Segoe UI,sans-serif;background:#0f172a;color:#e5e7eb;border:1px solid ${st.border};border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35)">
-        ${st.pill}<strong style="color:#34d399">Romva</strong> ${summary}${left}${st.rows}${note}${choices}${help}
+      <div title="Drag to move · double-click to put it back" style="cursor:grab;user-select:none;font:13px/1.45 system-ui,Segoe UI,sans-serif;background:#0f172a;color:#e5e7eb;border:1px solid ${st.border};border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35)">
+        ${st.pill}<span style="color:#64748b;margin-right:6px;letter-spacing:-2px">⋮⋮</span><strong style="color:#34d399">Romva</strong> ${summary}${left}${st.rows}${note}${choices}${help}
       </div>`;
     for (const button of host.shadowRoot.querySelectorAll('[data-pick]')) {
       button.addEventListener('click', () => {
