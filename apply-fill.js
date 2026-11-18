@@ -804,10 +804,26 @@
     mark(el);
   }
 
+  /**
+   * The questions still open, after the rules answered what they can. An answer can bring up a new
+   * question (Greenhouse shows "Please identify your race" once "Hispanic/Latino?" is No), so the
+   * page is looked at again after anything was answered, until nothing more is.
+   */
   async function questions(data) {
-    if (halted) return [];
+    let found = [];
+    for (let pass = 0; pass < 4; pass++) {
+      const result = await questionsPass(data);
+      found = result.found;
+      if (!result.settled || halted) break;
+      await wait(400); // the page draws what the answer brought up
+    }
+    return found;
+  }
+
+  async function questionsPass(data) {
+    if (halted) return { found: [], settled: 0 };
     const a = atHome(data?.applicant || {});
-    if (passwordShown() || readingFiles()) return []; // asked again once the site has read the Resume
+    if (passwordShown() || readingFiles()) return { found: [], settled: 0 }; // asked again once the site has read the Resume
     view.form = view.form || fields().length > 0;
     const found = [];
     let settled = 0;
@@ -962,7 +978,7 @@
     restoreFocus(before);
 
     if (settled) count(settled);
-    return found;
+    return { found, settled };
   }
 
   async function put(entry, values) {

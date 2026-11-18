@@ -92,6 +92,10 @@ the application form shows:
   - veteran: **No, I am not a veteran or active member** (*I am not a
     protected veteran*…)
 
+  A question that only shows up after another is answered (Greenhouse's
+  *Please identify your race*, once *Hispanic/Latino?* is No) is answered
+  in the same pass.
+
   Any other question offering "I don't wish to answer" gets that option,
   except work authorisation, sponsorship and relocation.
 - A field you have already filled is never changed. A question still empty
