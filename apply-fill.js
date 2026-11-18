@@ -1577,14 +1577,26 @@
   }
 
   /** The "application sent" page: thank-you wording, and no application form left on it. */
+  const SENT_WORDS = new RegExp(
+    [
+      /thank(s| you),? for (applying|your application|submitting)/,
+      /application (has been |was )?(successfully )?(submitted|received|sent|completed?)/,
+      /we('ve| have)? (successfully )?received your (application|submission)/,
+      /your application (has been|was|is) (successfully )?(submitted|received|sent|on its way)/,
+      /submission (has been |was )?(successfully )?received/,
+      /successfully applied/,
+      /you('ve| have) (successfully )?applied/,
+    ]
+      .map((re) => re.source)
+      .join('|'),
+  );
+
   function submitted() {
     const text = norm((document.body?.innerText || '').slice(0, 20000));
-    const said =
-      /thank(s| you) for (applying|your application|submitting)|application (has been |was )?(successfully )?(submitted|received|sent)|we('ve| have) received your application|your application (has been|was) (submitted|received|sent)|successfully applied|application complete/.test(
-        text,
-      );
+    const said = SENT_WORDS.test(text);
     const byUrl = /\/(thanks|thank-you|thankyou|confirmation|submitted|success)(\/|\?|$)/i.test(location.pathname + location.search);
-    const formLeft = Array.from(document.querySelectorAll('input[type=file], input[type=email]')).some(visible);
+    // The form still showing (a Resume box, its email box): not sent yet. A newsletter box in the footer is not the form.
+    const formLeft = Array.from(document.querySelectorAll('input[type=file], input[type=email]')).some((el) => visible(el) && !inChrome(el));
     return (said || byUrl) && !formLeft;
   }
 
