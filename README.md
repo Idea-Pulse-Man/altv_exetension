@@ -31,7 +31,9 @@ On the romva.space **Applications** page, click a row's **Apply** button
 the application form shows:
 
 - **Files first:** this application's Resume and cover letter PDFs are
-  attached (named as in your Resume folder, e.g.
+  attached, each in its own box: the box titled *Cover letter* gets the cover
+  letter, even when the title sits above its "Drop or select" area (named as
+  in your Resume folder, e.g.
   `Jonathan_Bai_Curai_Health_resume.pdf`). They come from romva.space with the
   application, so it does not matter which computer made them. They are
   attached once the page has finished loading (Greenhouse sets up its upload
@@ -63,10 +65,16 @@ the application form shows:
     the site filled in with somewhere else is chosen again, once.
     "Willing to relocate", "preferred work location" and the like are not
     your location.
+  - **Place of Residence / Country of residence** is **United States**: in a
+    box that suggests as you type, *United States* is typed and its
+    suggestion clicked (typed text alone is often not taken as a choice).
 - **By ChatGPT:** every question still open (text boxes, drop-downs, radios,
-  tick boxes, Yes/No buttons) is answered from the Resume and the job post,
-  in short plain answers. A small ChatGPT window opens and closes by itself.
-- **Fixed answers:** relocation **No**; sponsorship **No**; authorised to
+  tick boxes, Yes/No buttons, boxes that suggest as you type) is answered
+  from the Resume and the job post, in short plain answers. In a box that
+  suggests as you type, the answer is typed and the matching suggestion
+  clicked. A small ChatGPT window opens and closes by itself.
+- **Fixed answers:** relocation **No**; sponsorship **No**; text messages
+  (SMS) about the application **Yes, I consent**; authorised to
   work **Yes** ("source of your right to work": *Citizen or permanent
   resident*); a country list without the United States: **Other** (its
   "please specify" box gets United States); citizenship **U.S. Citizen** (country of citizenship: United
