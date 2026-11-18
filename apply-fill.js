@@ -404,6 +404,34 @@
     return undefined;
   }
 
+  /** The applicant's time zone: Millbrae, California, in the words time zone lists use. */
+  const TIME_ZONE_Q = /time ?zone/;
+  const PACIFIC = [
+    'America/Los_Angeles',
+    'Pacific Time (US & Canada)',
+    'Pacific Time',
+    'Pacific Standard Time',
+    'US/Pacific',
+    'Pacific',
+    'PST',
+    'PT',
+    'GMT-08:00',
+    'UTC-08:00',
+    'GMT-8',
+    'UTC-8',
+    'UTC-07:00',
+  ];
+  const IS_PACIFIC = /los[ _]angeles|pacific|\bpst\b|\bpdt\b|\bpt\b|[gu][mt]t?\s*-\s*0?[78]\b/;
+  const timeZonesSet = new WeakSet(); // time zone lists the site filled in with somewhere else, set to Pacific once
+
+  /**
+   * A time zone list the site filled in itself (from the computer's clock: "America/Chicago") that is
+   * not Pacific: chosen again, once. The person's own change after that is kept.
+   */
+  function wrongTimeZone(el, current) {
+    return !timeZonesSet.has(el) && TIME_ZONE_Q.test(norm(describe(el))) && !!current && !IS_PACIFIC.test(norm(current));
+  }
+
   /** Questions with a fixed answer for this applicant, which "I don't wish to answer" never overrides. */
   function ruleAnswer(d, a) {
     // "Are you authorized to work in the US without (the need for) sponsorship?": Yes.
@@ -418,6 +446,15 @@
     // applicant lives in Millbrae, a U.S. citizen. Not "outside the US".
     if (/\b(lived|live|living|resided|reside|residing|resident|based|located)\b[^.?]{0,20}\b(in|within) (the )?(us|u\.s\.?|usa|u\.s\.a\.?|united states)\b/.test(d) && !/outside/.test(d)) {
       return 'Yes';
+    }
+    // Remote work, from Millbrae (Pacific time), for a U.S. team.
+    if (/work from (the place )?(where )?you (currently )?(live|reside)|work from (your )?(current )?(home|location|place of residence)/.test(d)) return 'Yes';
+    if (TIME_ZONE_Q.test(d)) return PACIFIC;
+    if (/overlap/.test(d) && /hours?|time|working day/.test(d)) {
+      return ['4 hours or more', '4+ hours', 'More than 4 hours', '8 hours', 'Full overlap', 'Full day', 'All of it', '4'];
+    }
+    if (/when can you work|(which|what) (hours|times?) (can|do|are) you (work|available)|preferred (working )?(hours|times?)|working hours preference|shift preference/.test(d)) {
+      return ["I'm flexible", 'I’m flexible', 'Flexible', 'Any time', 'Anytime', 'Daytime', 'Business hours', 'Day'];
     }
     // "Have you been convicted of a felony?", criminal records: No.
     if (/convicted|conviction|felony|felonies|misdemeanou?r|pleaded (guilty|no contest)|criminal (record|offen[cs]e|charge|histor)/.test(d)) return 'No';
@@ -569,14 +606,19 @@
   /** A "select all that apply" group the Profile answers (race), else its "I don't wish to answer". */
   function chooseInGroup(group, a) {
     const options = choicesOf(group.members);
-    return pickAny(options, profileAnswer(norm(questionAround(group.key, group.members)), a)) || options.find((o) => DECLINE.test(o.text)) || null;
+    const question = norm(questionAround(group.key, group.members));
+    return (
+      pickAny(options, ruleAnswer(question, a)) || pickAny(options, profileAnswer(question, a)) || options.find((o) => DECLINE.test(o.text)) || null
+    );
   }
 
   /** Radios / tick boxes as options: { el, text (for matching), label (as shown) }. */
   function choicesOf(inputs) {
     return inputs.map((input) => {
       const label = labelElement(input);
-      const raw = (label?.innerText || input.getAttribute('aria-label') || input.value || '').replace(/\s+/g, ' ').trim();
+      const raw = (label?.innerText || input.getAttribute('aria-label') || (input.tagName === 'INPUT' ? input.value : input.innerText) || '')
+        .replace(/\s+/g, ' ')
+        .trim();
       return { el: input, text: norm(raw), label: raw };
     });
   }
@@ -815,6 +857,25 @@
       }
       for (const member of members) seen.add(member);
       groups.push({ members, key: commonParent(members) });
+    }
+    // Tick boxes drawn as [role=checkbox] (cards, toggles): ticked when aria-checked="true".
+    const drawn = Array.from(document.querySelectorAll('[role=checkbox]:not(input)')).filter((el) => visible(el) && !inChrome(el));
+    for (const el of drawn) {
+      if (!('checked' in el)) Object.defineProperty(el, 'checked', { configurable: true, get: () => el.getAttribute('aria-checked') === 'true' });
+    }
+    const drawnSeen = new Set();
+    for (const box of drawn) {
+      if (drawnSeen.has(box)) continue;
+      let node = box.closest('[role=group], fieldset');
+      if (!node) {
+        node = box.parentElement;
+        for (let depth = 0; node && node !== document.body && depth < 5; node = node.parentElement, depth += 1) {
+          if (node.querySelectorAll('[role=checkbox]').length > 1) break;
+        }
+      }
+      const members = node && node !== document.body ? drawn.filter((el) => node.contains(el) && !drawnSeen.has(el)) : [box];
+      for (const member of members) drawnSeen.add(member);
+      groups.push({ members, key: members.length > 1 ? commonParent(members) : box });
     }
     return groups;
   }
@@ -1136,7 +1197,9 @@
     // Custom drop-downs: opened once to read their options, then closed.
     const before = document.activeElement;
     for (const el of combos()) {
-      if (comboValue(el)) continue;
+      const shownValue = comboValue(el);
+      if (shownValue && !wrongTimeZone(el, shownValue)) continue;
+      if (shownValue) timeZonesSet.add(el); // the site's own time zone: chosen again, once
       if (isLocation(el)) continue; // a city box: Millbrae is typed in it by fillLocation
       let options = comboSeen.get(el);
       if (!options) {
@@ -1883,7 +1946,9 @@
 
     // Drop-downs.
     for (const el of document.querySelectorAll('select')) {
-      if (!visible(el) || inChrome(el) || (el.value && el.selectedIndex > 0)) continue;
+      if (!visible(el) || inChrome(el)) continue;
+      if (el.value && el.selectedIndex > 0 && !wrongTimeZone(el, el.selectedOptions[0]?.text)) continue;
+      timeZonesSet.add(el);
       const option = choose(describe(el), optionsOf(el), a);
       if (option) {
         selectOption(el, option);
