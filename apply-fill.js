@@ -277,9 +277,8 @@
     if (/sponsor/.test(d)) return 'No';
     const fixed = fixedAnswer(d);
     if (fixed) return fixed;
-    if (/authori[sz]ed to work|legally (authori[sz]ed|eligible|able)|eligible to work|right to work/.test(d)) {
-      return (a.authorizedCountries ?? []).length > 0 ? 'Yes' : undefined;
-    }
+    // A U.S. citizen (fixedAnswer): always authorised to work.
+    if (/authori[sz]ed to work|legally (authori[sz]ed|eligible|able)|eligible to work|right to work/.test(d)) return 'Yes';
     // The applicant does not want to move for work.
     if (/relocat/.test(d)) return 'No';
     return undefined;
@@ -510,7 +509,9 @@
         (child) => child.matches('button, [role=button], [role=radio]') && visible(child),
       );
       if (buttons.length < 2 || buttons.length > 6) continue;
-      if (buttons.some((b) => b.type === 'submit' || !norm(b.innerText) || norm(b.innerText).length > 40)) continue;
+      // An explicit type="submit" only: a <button> written without a type reports "submit" too, and that is
+      // how many sites (Ashby…) draw their Yes / No buttons. The words below keep real Submit buttons out.
+      if (buttons.some((b) => /^submit$/i.test(b.getAttribute('type') || '') || !norm(b.innerText) || norm(b.innerText).length > 40)) continue;
       if (buttons.some((b) => /submit|apply|next|back|continue|save|cancel|upload|attach|remove|replace/.test(norm(b.innerText)))) continue;
       if (buttons.some((b) => b.getAttribute('aria-haspopup'))) continue;
       let container = parent;
@@ -518,8 +519,9 @@
       for (let depth = 0; depth < 4 && container.parentElement; depth += 1) {
         container = container.parentElement;
         // The field's own label or legend, when it has one ("Gender").
+        // Not a label inside the buttons themselves (<button><span class="label">Yes</span></button>).
         const heading = Array.from(container.querySelectorAll('label, legend, [class*="label"], [class*="Label"]')).find(
-          (node) => !node.contains(parent) && norm(node.innerText),
+          (node) => !node.contains(parent) && !parent.contains(node) && norm(node.innerText),
         );
         if (heading) {
           question = norm(heading.innerText).slice(0, 300);
