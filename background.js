@@ -541,6 +541,26 @@ async function park(job) {
   await note(`Sign-in needed — ${job.company}: sign in, open the form, press ${KEY}`, 'warn');
 }
 
+/**
+ * The site said the application was sent: its status on romva.space becomes Applied, as the
+ * Applications page's status change does. Only from Draft: a status you set yourself is kept.
+ */
+async function markApplied(job) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const bid = await api(`/api/bids/${job.bidId}`);
+      if (bid?.status === 'Applied') return 'Already Applied on romva.space.';
+      if (bid?.status !== 'Draft') return `Left as ${bid?.status ?? 'it was'} on romva.space.`;
+      await api('/api/bids/bulk/status', { method: 'POST', body: { ids: [job.bidId], status: 'Applied' } });
+      return 'Marked Applied on romva.space.';
+    } catch (error) {
+      if (attempt) return `Could not mark it Applied on romva.space (${String(error.message).replace(/\.\s*$/, '')}): change it there yourself.`;
+      await sleep(2000);
+    }
+  }
+  return '';
+}
+
 /** One look at a tab: closed, sent, a sign-in page, or a form to fill and answer. */
 async function tickJob(job) {
   if (!(await tabAlive(job.tabId))) {
@@ -554,7 +574,9 @@ async function tickJob(job) {
   if (!frames.length || jobs.get(job.tabId) !== job) return; // navigating, or not a page to fill
   if (frames.some((f) => f.state.sent)) {
     await forget(job);
-    await note(`Sent — ${job.company} — ${job.role}`, 'ok');
+    const marked = await markApplied(job);
+    await notice(job.tabId, `Sent. ${marked} This tab closes in a moment.`);
+    await note(`Sent — ${job.company} — ${job.role}. ${marked}`, marked.startsWith('Could not') ? 'warn' : 'ok');
     setTimeout(() => chrome.tabs.remove(job.tabId).catch(() => undefined), 2500);
     return;
   }

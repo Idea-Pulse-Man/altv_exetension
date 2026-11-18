@@ -148,9 +148,13 @@ the questions.
 
 ### After you submit
 
-When the page says the application was sent, the tab closes by itself.
-Closing a tab yourself also stops it being filled. Nothing is changed on
-romva.space: the status stays **Draft** until you change it.
+When the page says the application was sent ("Thank you for applying",
+"Your application has been submitted"…), the application's status on
+romva.space becomes **Applied** and the tab closes by itself. Only a **Draft**
+is changed: a status you set yourself is kept. If romva.space cannot be
+reached (signed out), the banner and the popup say so, and you change it on
+the Applications page. Closing a tab yourself also stops it being filled,
+and changes nothing on romva.space.
 
 ## Notes
 
