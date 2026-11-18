@@ -929,11 +929,15 @@
     const before = document.activeElement;
     for (const el of combos()) {
       if (comboValue(el)) continue;
+      if (isLocation(el)) continue; // a city box: Millbrae is typed in it by fillLocation
       let options = comboSeen.get(el);
       if (!options) {
-        const opened = await comboOpen(el);
-        options = opened.map((o) => ({ text: norm(o.innerText), label: o.innerText.replace(/\s+/g, ' ').trim() })).filter((o) => o.text);
-        comboClose(el);
+        options = await oneAtATime(async () => {
+          const opened = await comboOpen(el);
+          const read = opened.map((o) => ({ text: norm(o.innerText), label: o.innerText.replace(/\s+/g, ' ').trim() })).filter((o) => o.text);
+          comboClose(el);
+          return read;
+        });
         // No options yet: opened again on the next look (the page was busy), and after 3 tries taken
         // for a search-as-you-type box.
         const tries = (comboEmpty.get(el) ?? 0) + (options.length ? 0 : 1);
@@ -947,7 +951,7 @@
       const question = clean(label);
       const local = choose(norm(question), list, a);
       if (local) {
-        if (await comboChoose(el, local.label)) settled += 1;
+        if (await oneAtATime(() => comboChoose(el, local.label))) settled += 1;
         continue;
       }
       if (!question || list.length > MAX_OPTIONS) continue;
@@ -1257,6 +1261,22 @@
   }
 
   const locationsDone = new WeakSet();
+  const locationTries = new WeakMap(); // city box → times Millbrae was typed in it
+
+  /**
+   * One drop-down, city box or calendar at a time: each takes the focus and
+   * opens a list, so two at once close each other's list (the city box typing
+   * "Millbrae" while the phone's Country list is open left both empty).
+   */
+  let uiQueue = Promise.resolve();
+  function oneAtATime(task) {
+    const run = uiQueue.then(task, task);
+    uiQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
 
   /** A location box: the city typed and its suggestion picked; a plain box gets the whole place. */
   /** The options a box shows after `query` is typed into it (none: a plain box, or nothing found). */
@@ -1423,7 +1443,14 @@
       if (/millbrae/.test(`${norm(el.value)} ${comboValue(el)}`)) continue;
       if (!isLocation(el)) continue;
       locationsDone.add(el);
-      void fillLocation(el, a).catch(() => undefined);
+      const tries = (locationTries.get(el) ?? 0) + 1;
+      locationTries.set(el, tries);
+      void oneAtATime(() => fillLocation(el, a))
+        .catch(() => undefined)
+        .then(() => {
+          // Still empty (the page was busy, its suggestions came late): tried again on a later look, 3 times in all.
+          if (tries < 3 && el.isConnected && !norm(el.value) && !comboValue(el)) setTimeout(() => locationsDone.delete(el), 3000);
+        });
       filled += 1;
     }
 
@@ -1432,7 +1459,7 @@
       if (datesDone.has(el) || !visible(el) || el.disabled || inChrome(el) || String(el.value || '').trim()) continue;
       if (!START_DATE.test(norm(`${labelOf(el)} ${el.name || ''} ${el.getAttribute('aria-label') || ''}`))) continue;
       datesDone.add(el);
-      void fillStartDate(el).catch(() => undefined);
+      void oneAtATime(() => fillStartDate(el)).catch(() => undefined);
       filled += 1;
     }
 
