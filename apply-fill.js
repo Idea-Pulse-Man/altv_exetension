@@ -450,8 +450,9 @@
       'two or more': ['Two or More Races', 'Two or more', 'Multiracial', 'Multi-racial'],
     };
     const key = Object.keys(words).find((k) => v.includes(k));
-    // The specific wordings first: a bare "Asian" would also match "South Asian".
-    return [...new Set([...(key ? words[key] : []), value, 'No'])];
+    // The specific wordings first: a bare "Asian" would also match "South Asian". The last ones serve
+    // "Ethnicity: Hispanic or Latino / Not Hispanic or Latino" and "Are you Hispanic or Latino?" (Yes / No).
+    return [...new Set([...(key ? words[key] : []), value, 'Not Hispanic or Latino', 'Non-Hispanic or Latino', 'Non-Hispanic', 'No'])];
   }
 
   function veteranAnswers(value) {
@@ -517,7 +518,9 @@
       list.find((o) => o.text === want) ||
       list.find((o) => o.text.startsWith(want) && hasWords(o.text, want)) ||
       list.find((o) => hasWords(o.text, want)) ||
-      list.find((o) => o.text.length > 3 && hasWords(want, o.text)) ||
+      // The answer names the option: "Asian (Not Hispanic or Latino)" names "Not Hispanic or Latino", never
+      // "Hispanic or Latino" (said there with a "not" before it).
+      list.find((o) => o.text.length > 3 && hasWords(want, o.text) && !new RegExp(`\\b(not|non)[\\s-]+${escapeRe(o.text)}`).test(want)) ||
       null
     );
   }
@@ -734,15 +737,41 @@
       }
       if (question) groups.push({ parent, buttons, question });
     }
+    // Radios drawn as [role=radio] in a [role=radiogroup], each in a box of its own and with long
+    // answers ("I identify myself as one or more of the classifications of protected veteran.").
+    for (const parent of document.querySelectorAll('[role=radiogroup]')) {
+      if (!visible(parent) || inChrome(parent) || parent.querySelector('input[type=radio]')) continue;
+      const buttons = Array.from(parent.querySelectorAll('[role=radio]')).filter((b) => visible(b) && norm(b.innerText || b.getAttribute('aria-label')));
+      if (buttons.length < 2 || buttons.length > 12 || groups.some((g) => g.parent === parent || parent.contains(g.parent))) continue;
+      let question = '';
+      for (const id of (parent.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)) {
+        question += ` ${document.getElementById(id)?.innerText || ''}`;
+      }
+      question = norm(question || parent.getAttribute('aria-label') || questionAround(parent, buttons)).slice(0, 300);
+      if (question) groups.push({ parent, buttons, question });
+    }
     return groups;
   }
 
   function radioGroups() {
     const groups = new Map();
     for (const el of document.querySelectorAll('input[type=radio]')) {
-      if (!el.name || inChrome(el)) continue;
-      if (!groups.has(el.name)) groups.set(el.name, []);
-      groups.get(el.name).push(el);
+      if (inChrome(el)) continue;
+      // Grouped by name; radios drawn without one (some React forms) by the block that holds them.
+      let key = el.name;
+      if (!key) {
+        let node = el.closest('[role=radiogroup], fieldset');
+        if (!node) {
+          node = el.parentElement;
+          for (let depth = 0; node && node !== document.body && depth < 6; node = node.parentElement, depth += 1) {
+            if (node.querySelectorAll('input[type=radio]').length > 1) break;
+          }
+        }
+        if (!node || node === document.body) continue;
+        key = node;
+      }
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(el);
     }
     return [...groups.values()].filter((radios) => radios.some(shown));
   }
