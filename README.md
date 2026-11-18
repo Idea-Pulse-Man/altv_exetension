@@ -46,7 +46,8 @@ the application form shows:
   location and address, current company and title, the cover letter box,
   work authorisation, sponsorship, relocation, and the voluntary EEO
   questions, wherever the site left them empty. Current company and title
-  are the top job on this application's Resume.
+  is always **Airbnb** (a different company the site filled in, e.g. read off
+  the Resume, is replaced once); the title is the top job on this application's Resume.
   - **Phone and email** are always the Profile's: a different number or
     email the site filled in itself is replaced (once; your own edits after
     that are kept). With a country-code picker (🇺🇸 +1) beside the box, the

@@ -79,7 +79,8 @@ export function questionsPrompt(data, questions, pageText) {
   });
   const details = [
     a.fullName,
-    [a.currentTitle, a.currentCompany].filter(Boolean).join(' at '),
+    // Fixed, as apply-fill.js fills it: the current company is Airbnb, whatever the Resume lists first.
+    `current company / current employer: Airbnb${a.currentTitle ? ` (current title: ${a.currentTitle})` : ''}`,
     // Fixed, as apply-fill.js fills it: every location question gets Millbrae.
     'lives in Millbrae, California, United States (current location; for a list without Millbrae, the San Francisco Bay Area)',
     a.phone && `phone: ${a.phone}`,

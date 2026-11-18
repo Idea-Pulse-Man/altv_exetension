@@ -211,7 +211,7 @@
 
   /** The same phone number (the last 10 digits) or email (any case). */
   function sameContact(kind, current, wanted) {
-    if (kind === 'email') return norm(current) === norm(wanted);
+    if (kind !== 'phone') return norm(current) === norm(wanted); // email, current company
     const a = String(current).replace(/\D/g, '');
     const b = String(wanted).replace(/\D/g, '');
     return a.slice(-10) === b.slice(-10);
@@ -231,10 +231,18 @@
       if (!current) continue; // empty: filled as usual
       const own = norm(`${labelOf(el)} ${el.name || ''} ${el.id || ''} ${el.getAttribute('autocomplete') || ''}`);
       if (REFERRER.test(own) || /emergency|reference|manager|recruiter|spouse|parent/.test(own)) continue;
-      const kind = el.type === 'email' || /e-?mail/.test(own) ? 'email' : el.type === 'tel' || /phone|mobile|\bcell\b|\btel\b/.test(own) ? 'phone' : null;
+      const kind =
+        el.type === 'email' || /e-?mail/.test(own)
+          ? 'email'
+          : el.type === 'tel' || /phone|mobile|\bcell\b|\btel\b/.test(own)
+            ? 'phone'
+            : CURRENT_COMPANY_Q.test(own) && !/previous|former|past\b|last\b/.test(own)
+              ? 'company'
+              : null;
       if (!kind) continue;
       contactChecked.add(el);
-      const wanted = kind === 'email' ? a.email : phoneFor(el, a.phone);
+      // The current company too: a site that read another company off the Resume gets Airbnb.
+      const wanted = kind === 'email' ? a.email : kind === 'company' ? a.currentCompany : phoneFor(el, a.phone);
       if (!wanted || sameContact(kind, current, wanted)) continue;
       setValue(el, wanted);
       replaced += 1;
@@ -1181,7 +1189,18 @@
    * veteran. Sexual orientation, transgender and any other such question get "I don't wish to answer".
    */
   const EEO = { gender: 'Male', ethnicity: 'Asian', disabilityStatus: 'No, I do not have a disability', veteranStatus: 'I am not a veteran' };
-  const atHome = (a) => ({ ...a, ...HOME, ...EEO, location: `${HOME.city}, ${HOME.state}, ${HOME.country}` });
+  /** The applicant's current company, fixed whatever the Resume or Profile lists first. */
+  const CURRENT_COMPANY = 'Airbnb';
+  const atHome = (a) => ({
+    ...a,
+    ...HOME,
+    ...EEO,
+    currentCompany: CURRENT_COMPANY,
+    location: `${HOME.city}, ${HOME.state}, ${HOME.country}`,
+  });
+  /** "What is your current company?": not a previous one, a reference's, or the company applied to. */
+  const CURRENT_COMPANY_Q =
+    /current (company|employer)|current organi[sz]ation|(present|most recent) (company|employer)|(company|employer) you (currently )?work (for|at)|where do you (currently )?work/;
 
   function placeText(a) {
     if (!a.city) return String(a.location || '').trim();
