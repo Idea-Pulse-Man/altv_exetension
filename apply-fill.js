@@ -32,7 +32,18 @@
  * relocation. A sign-in page (one with a password box) is never touched.
  */
 (() => {
-  if (window.__romvaApply) return;
+  /**
+   * This copy's version. A page opened before the extension was reloaded keeps
+   * the old copy running; a different version is replaced, banner and all.
+   */
+  const VERSION = (() => {
+    try {
+      return chrome.runtime.getManifest().version;
+    } catch {
+      return '0';
+    }
+  })();
+  if (window.__romvaApply?.version === VERSION) return;
 
   const norm = (text) =>
     String(text ?? '')
@@ -296,18 +307,34 @@
     return /\bn\/?a\b|not applicable/.test(text) || isRequired(el, label) ? 'N/A' : undefined;
   }
 
-  /** Sets a value the way typing would, so React/Vue forms notice it. */
+  /**
+   * Sets a value the way typing would, so React/Vue forms notice it. Never
+   * throws: a box that will not take the value (a file box, one the site
+   * locked, an element that is not a text box at all) is left as it is, and
+   * the rest of the form is still filled. False when it was not set.
+   */
   function setValue(el, value) {
-    const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
-    el.focus();
-    if (setter) setter.call(el, value);
-    else el.value = value;
+    if (!el || el.type === 'file') return false;
+    const proto =
+      el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLInputElement ? HTMLInputElement.prototype : null;
+    try {
+      el.focus?.();
+      const setter = proto && Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+      if (setter) setter.call(el, value);
+      else el.value = value;
+    } catch {
+      try {
+        el.value = value; // the site's own value property
+      } catch {
+        return false;
+      }
+    }
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
     el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
     el.dispatchEvent(new FocusEvent('blur'));
     mark(el);
+    return true;
   }
 
   /**
@@ -438,6 +465,14 @@
 
   /** Puts `text` in a rich-text editor as the editor's own typing does (so the editor keeps it), line by line. */
   function setRich(editor, text) {
+    try {
+      putRich(editor, text);
+    } catch {
+      // an editor that would not take it: left for the person
+    }
+  }
+
+  function putRich(editor, text) {
     const { body, doc } = editor;
     body.focus();
     const selection = doc.getSelection();
@@ -1840,10 +1875,14 @@
 
   /** Types without leaving the box (a blur would close its suggestions). */
   function typeInto(el, text) {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-    el.focus();
-    if (setter) setter.call(el, text);
-    else el.value = text;
+    try {
+      el.focus();
+      const setter = el instanceof HTMLInputElement ? Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set : null;
+      if (setter) setter.call(el, text);
+      else el.value = text;
+    } catch {
+      return; // a box that will not take it: left as it is
+    }
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new KeyboardEvent('keyup', { key: text.slice(-1), bubbles: true }));
   }
@@ -2328,9 +2367,14 @@
   function render() {
     if (!view.form && !view.note && !view.status) return; // nothing to say (a sign-in page, a page still loading)
     let host = document.getElementById('romva-apply-banner');
+    if (host && host.dataset.version !== VERSION) {
+      host.remove(); // the old copy's banner: its buttons talk to the old copy
+      host = null;
+    }
     if (!host) {
       host = document.createElement('div');
       host.id = 'romva-apply-banner';
+      host.dataset.version = VERSION;
       host.style.cssText = 'position:fixed;z-index:2147483647;right:16px;bottom:16px;max-width:360px;touch-action:none';
       host.attachShadow({ mode: 'open' });
       document.documentElement.appendChild(host);
@@ -2488,5 +2532,5 @@
     return value;
   }
 
-  window.__romvaApply = { state, fill, submitted, questions, answer, notice, status, takePick, halt, uploadFiles, focusedQuestion };
+  window.__romvaApply = { version: VERSION, state, fill, submitted, questions, answer, notice, status, takePick, halt, uploadFiles, focusedQuestion };
 })();

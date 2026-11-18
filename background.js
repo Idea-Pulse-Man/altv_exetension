@@ -283,8 +283,11 @@ async function forget(job) {
 /** Runs `func` in one frame, with apply-fill.js put there first. */
 async function run(tabId, frameId, func, args = [], ms = 10_000) {
   const target = { tabId, frameIds: [frameId] };
-  const [ready] = await within(chrome.scripting.executeScript({ target, func: () => !!window.__romvaApply }), 3000);
-  if (!ready?.result) await within(chrome.scripting.executeScript({ target, files: ['apply-fill.js'] }), 5000);
+  // Not there, or an older copy (the page was open when the extension was reloaded): this version is put in.
+  const [ready] = await within(chrome.scripting.executeScript({ target, func: () => window.__romvaApply?.version ?? null }), 3000);
+  if (ready?.result !== chrome.runtime.getManifest().version) {
+    await within(chrome.scripting.executeScript({ target, files: ['apply-fill.js'] }), 5000);
+  }
   const [out] = await within(chrome.scripting.executeScript({ target, func, args }), ms);
   return out?.result;
 }
