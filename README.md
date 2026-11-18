@@ -37,7 +37,18 @@ the application form shows:
   after that.
 
 - **From the Profile:** name, email, phone, LinkedIn/GitHub/website,
-  location and address, current company and title, the cover letter box,
+  location and address,
+  - **Phone and email** are always the Profile's: a different number or
+    email the site filled in itself is replaced (once; your own edits after
+    that are kept). With a country-code picker (🇺🇸 +1) beside the box, the
+    number goes in without +1 (`2133492206`); a phone box alone gets
+    `+12133492206`.
+  - **Location** is the Profile's City, State, Country (*Millbrae,
+    California, United States*; its Location when City is empty). In a box
+    that suggests places as you type, the city is typed and the suggestion
+    for that city and state is picked. "Willing to relocate", "preferred
+    work location" and the like are not your location.
+  - and current company and title, the cover letter box,
   work authorisation, sponsorship, relocation, and the voluntary EEO
   questions, wherever the site left them empty. Current company and title
   are the top job on this application's Resume.

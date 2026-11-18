@@ -80,7 +80,8 @@ export function questionsPrompt(data, questions, pageText) {
   const details = [
     a.fullName,
     [a.currentTitle, a.currentCompany].filter(Boolean).join(' at '),
-    a.location && `based in ${a.location}`,
+    (a.city || a.location) && `lives in ${a.city ? [a.city, a.state, a.country].filter(Boolean).join(', ') : a.location}`,
+    a.phone && `phone: ${a.phone}`,
     a.noticePeriod && `notice period: ${a.noticePeriod}`,
     a.gender && `gender: ${a.gender}`,
     a.ethnicity && `race / ethnicity: ${a.ethnicity}`,

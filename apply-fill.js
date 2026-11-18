@@ -177,6 +177,65 @@
    * never written. "N/A" when the box must be filled ("If No, type N/A", or
    * required); otherwise it is left empty.
    */
+  /** A country-code picker ("+1", a flag) beside a phone box: the box then wants the national number only. */
+  function hasCodePicker(el) {
+    let node = el.parentElement;
+    for (let depth = 0; depth < 4 && node; depth += 1, node = node.parentElement) {
+      for (const other of node.querySelectorAll('select, button, [role=combobox], [role=button], span, div')) {
+        if (other === el || other.contains(el) || !visible(other)) continue;
+        if (other.tagName === 'SELECT') {
+          if (/\+\s?\d{1,3}\b/.test(other.options[other.selectedIndex]?.text || '')) return true;
+          continue;
+        }
+        if (/^\+\s?\d{1,3}$/.test(norm(other.innerText))) return true;
+        if (/country[\s_-]?code|dial[\s_-]?code|flag/i.test(`${other.getAttribute('aria-label') || ''} ${other.className || ''}`)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** The Profile's phone as this box wants it: without "+1" when the form has its own country-code picker. */
+  function phoneFor(el, phone) {
+    const raw = String(phone || '').trim();
+    if (!raw) return '';
+    const digits = raw.replace(/\D/g, '');
+    if (raw.startsWith('+1') && digits.length === 11 && hasCodePicker(el)) return digits.slice(1);
+    return raw;
+  }
+
+  /** The same phone number (the last 10 digits) or email (any case). */
+  function sameContact(kind, current, wanted) {
+    if (kind === 'email') return norm(current) === norm(wanted);
+    const a = String(current).replace(/\D/g, '');
+    const b = String(wanted).replace(/\D/g, '');
+    return a.slice(-10) === b.slice(-10);
+  }
+
+  /**
+   * Phone and email boxes the site already filled with something else (read
+   * from the Resume wrongly, the browser's autofill, an old account): the
+   * Profile's, once per box. Anything typed there afterwards is left alone.
+   */
+  const contactChecked = new WeakSet();
+  function replaceContacts(a) {
+    let replaced = 0;
+    for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=email], input[type=tel]')) {
+      if (contactChecked.has(el) || !visible(el) || el.readOnly || isCombo(el) || isSearch(el) || inChrome(el)) continue;
+      const current = String(el.value || '').trim();
+      if (!current) continue; // empty: filled as usual
+      const own = norm(`${labelOf(el)} ${el.name || ''} ${el.id || ''} ${el.getAttribute('autocomplete') || ''}`);
+      if (REFERRER.test(own) || /emergency|reference|manager|recruiter|spouse|parent/.test(own)) continue;
+      const kind = el.type === 'email' || /e-?mail/.test(own) ? 'email' : el.type === 'tel' || /phone|mobile|\bcell\b|\btel\b/.test(own) ? 'phone' : null;
+      if (!kind) continue;
+      contactChecked.add(el);
+      const wanted = kind === 'email' ? a.email : phoneFor(el, a.phone);
+      if (!wanted || sameContact(kind, current, wanted)) continue;
+      setValue(el, wanted);
+      replaced += 1;
+    }
+    return replaced;
+  }
+
   function referrerText(el, label) {
     if (el.type === 'email') return undefined; // "N/A" is not an email address: left for the person
     const text = norm(label);
@@ -225,7 +284,7 @@
     const fixed = fixedAnswer(own);
     if (fixed) return fixed[0];
     if (el.type === 'email' || /e-?mail/.test(d)) return a.email;
-    if (el.type === 'tel' || /phone|mobile|\bcell\b/.test(d)) return a.phone;
+    if (el.type === 'tel' || /phone|mobile|\bcell\b/.test(d)) return phoneFor(el, a.phone);
     if (/linkedin/.test(d)) return a.linkedin;
     if (/github/.test(d)) return a.github;
     if (/portfolio|website|personal (site|url|page)|other (url|link|website)/.test(d)) return a.website;
@@ -242,7 +301,7 @@
     if (/\b(state|province)\b/.test(d) && !/statement|united states/.test(d)) return a.state;
     if (/\bcountry\b/.test(d)) return a.country;
     if (/address|street/.test(d)) return a.address;
-    if (/location|where are you (based|located)|city,? state/.test(d)) return a.location;
+    if (/location|where are you (based|located)|city,? state/.test(d) && !NOT_LOCATION.test(d)) return placeText(a);
     if (START_DATE.test(d)) return undefined; // a date: fillStartDate()
     if (/notice period/.test(d)) return a.noticePeriod;
     return undefined;
@@ -720,7 +779,7 @@
     // Text boxes, and the required one-line fields fill() left empty.
     for (const el of document.querySelectorAll('textarea, input:not([type]), input[type=text], input[type=number]')) {
       if (!visible(el) || el.readOnly || isCombo(el) || isSearch(el) || inChrome(el) || String(el.value || '').trim()) continue;
-      if (datesDone.has(el)) continue; // a start date being picked
+      if (datesDone.has(el) || locationsDone.has(el)) continue; // a start date / location being picked
       const label = labelOf(el);
       const question = clean(label);
       if (!question) continue;
@@ -1062,6 +1121,102 @@
     mark(el);
   }
 
+  // ---- Where you live: "Location (City)", "Current location" ----
+
+  /** Where the applicant lives, not where they would work. */
+  const LOCATION = /\blocation\b|where are you (based|located)|where do you (live|reside|currently reside)|city,? state|current city|city of residence/;
+  const NOT_LOCATION = /relocat|prefer|willing|office|on[\s-]?site|hybrid|remote|work location|job location|interview|travel/;
+  const US_STATES = {
+    al: 'alabama', ak: 'alaska', az: 'arizona', ar: 'arkansas', ca: 'california', co: 'colorado', ct: 'connecticut', de: 'delaware',
+    dc: 'district of columbia', fl: 'florida', ga: 'georgia', hi: 'hawaii', id: 'idaho', il: 'illinois', in: 'indiana', ia: 'iowa',
+    ks: 'kansas', ky: 'kentucky', la: 'louisiana', me: 'maine', md: 'maryland', ma: 'massachusetts', mi: 'michigan', mn: 'minnesota',
+    ms: 'mississippi', mo: 'missouri', mt: 'montana', ne: 'nebraska', nv: 'nevada', nh: 'new hampshire', nj: 'new jersey',
+    nm: 'new mexico', ny: 'new york', nc: 'north carolina', nd: 'north dakota', oh: 'ohio', ok: 'oklahoma', or: 'oregon',
+    pa: 'pennsylvania', ri: 'rhode island', sc: 'south carolina', sd: 'south dakota', tn: 'tennessee', tx: 'texas', ut: 'utah',
+    vt: 'vermont', va: 'virginia', wa: 'washington', wv: 'west virginia', wi: 'wisconsin', wy: 'wyoming',
+  };
+
+  /** "Millbrae, California, United States" from the Profile's city, state and country; else its Location. */
+  function placeText(a) {
+    if (!a.city) return String(a.location || '').trim();
+    const state = US_STATES[norm(a.state)] ? US_STATES[norm(a.state)].replace(/\b\w/g, (c) => c.toUpperCase()) : a.state;
+    const country = /^(us|usa|u\.s\.a?\.?|united states( of america)?)$/i.test(String(a.country || '').trim()) ? 'United States' : a.country;
+    return [a.city, state, country].filter((part) => String(part || '').trim()).join(', ');
+  }
+
+  const isLocation = (el) => {
+    const own = norm(`${labelOf(el)} ${el.name || ''} ${el.id || ''} ${el.getAttribute('aria-label') || ''}`);
+    return LOCATION.test(own) && !NOT_LOCATION.test(own);
+  };
+
+  /** Suggestion lists that are not [role=option] (Lever, Google Places…): their items. */
+  function suggestionEls() {
+    const items = document.querySelectorAll(
+      '[role=listbox] li, [class*="suggest" i] li, [class*="suggest" i] [class*="item" i], [class*="dropdown-results" i] > *, [class*="autocomplete" i] li, [class*="autocomplete" i] [class*="item" i], .pac-item',
+    );
+    return Array.from(items).filter((o) => visible(o) && norm(o.innerText));
+  }
+
+  /** The suggestion naming the applicant's city (and, best, their state and country). */
+  function bestPlace(options, a) {
+    const city = norm(a.city || String(a.location || '').split(',')[0]);
+    if (!city) return null;
+    const abbr = Object.keys(US_STATES).find((k) => k === norm(a.state) || US_STATES[k] === norm(a.state));
+    const scored = options
+      .map((el) => {
+        const text = norm(el.innerText);
+        if (!hasWords(text, city)) return { el, score: -1 };
+        let score = 3;
+        // "Millbrae, California…" is the city; "Millbrae Avenue, Mountain View…" only a street named after it.
+        if (new RegExp(`^${escapeRe(city)}\\s*(,|$)`).test(text)) score += 3;
+        if (abbr && (hasWords(text, US_STATES[abbr]) || hasWords(text, abbr))) score += 2;
+        if (/united states|\busa\b|\bus\b/.test(text)) score += 1;
+        return { el, score };
+      })
+      .filter((s) => s.score >= 3)
+      .sort((x, y) => y.score - x.score);
+    return scored[0]?.el ?? null;
+  }
+
+  /** Types without leaving the box (a blur would close its suggestions). */
+  function typeInto(el, text) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    el.focus();
+    if (setter) setter.call(el, text);
+    else el.value = text;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent('keyup', { key: text.slice(-1), bubbles: true }));
+  }
+
+  const locationsDone = new WeakSet();
+
+  /** A location box: the city typed and its suggestion picked; a plain box gets the whole place. */
+  async function fillLocation(el, a) {
+    const full = placeText(a);
+    if (!full) return;
+    const query = a.city || full.split(',')[0];
+    const before = new Set([...allOptions(), ...suggestionEls()]);
+    typeInto(el, query);
+    let options = [];
+    for (let i = 0; i < 25 && !options.length; i += 1) {
+      await wait(120);
+      options = [...comboOptionEls(el, before), ...suggestionEls().filter((o) => !before.has(o) && !el.contains(o))];
+    }
+    const best = options.length ? bestPlace(options, a) : null;
+    if (best) {
+      best.scrollIntoView?.({ block: 'nearest' });
+      for (const type of ['mousedown', 'mouseup', 'click']) best.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+      await wait(250);
+      mark(el);
+      return;
+    }
+    if (isCombo(el) && options.length) {
+      key(el, 'Escape', 27); // suggestions, but none is this city: left for the person
+      return;
+    }
+    setValue(el, full); // no suggestions: a plain box
+  }
+
   // ---- Filling from the Profile ----
 
   /** How long the site gets to read an attached Resume (and fill fields from it) before anything else is typed. */
@@ -1107,6 +1262,18 @@
     }
     if (view.note.startsWith('Attached the Resume')) view.note = '';
 
+    // Phone and email are always the Profile's, even where the site filled in something else.
+    filled += replaceContacts(a);
+
+    // Where you live: the city typed and its suggestion picked ("Millbrae, California, United States").
+    for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=search][role=combobox]')) {
+      if (locationsDone.has(el) || !visible(el) || el.readOnly || inChrome(el) || String(el.value || '').trim() || comboValue(el)) continue;
+      if (!isLocation(el)) continue;
+      locationsDone.add(el);
+      void fillLocation(el, a).catch(() => undefined);
+      filled += 1;
+    }
+
     // Start dates: tomorrow (from Thursday to Sunday, the next Monday), picked in the calendar.
     for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=date], input[type=datetime-local]')) {
       if (datesDone.has(el) || !visible(el) || el.disabled || inChrome(el) || String(el.value || '').trim()) continue;
@@ -1119,6 +1286,7 @@
     // Text fields and text areas.
     for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=email], input[type=tel], input[type=url], textarea')) {
       if (!visible(el) || el.readOnly || isCombo(el) || isSearch(el) || inChrome(el) || String(el.value || '').trim()) continue;
+      if (locationsDone.has(el) || datesDone.has(el)) continue; // being filled by fillLocation / fillStartDate
       const value = textFor(describe(el), el, a, data);
       if (value) {
         setValue(el, value);
