@@ -294,8 +294,24 @@
     else el.value = value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    el.dispatchEvent(new Event('blur', { bubbles: true }));
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    el.dispatchEvent(new FocusEvent('blur'));
     mark(el);
+  }
+
+  /**
+   * Leaves a field as a person does after answering it, so the site checks it
+   * again: many forms check a field when it loses the focus, and a "This field
+   * is required." shown while the list was read stays until then.
+   */
+  function settle(el) {
+    if (!el?.isConnected) return;
+    if (document.activeElement === el || el.contains(document.activeElement)) {
+      (el.contains(document.activeElement) ? document.activeElement : el).blur();
+    } else {
+      el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      el.dispatchEvent(new FocusEvent('blur'));
+    }
   }
 
   function mark(el) {
@@ -382,8 +398,14 @@
 
   /** Questions with a fixed answer for this applicant, which "I don't wish to answer" never overrides. */
   function ruleAnswer(d, a) {
+    // "Are you authorized to work in the US without (the need for) sponsorship?": Yes.
+    if (/authori[sz]ed|eligible|able to work|right to work/.test(d) && /without (the )?(need (for|of) |requiring |needing )?(a |any |visa |employer |employment )*sponsor/.test(d)) {
+      return 'Yes';
+    }
     // The applicant never needs a visa sponsored, for any country.
     if (/sponsor/.test(d)) return 'No';
+    // "Do you now or will you in the future require authorization to work in the US?": a citizen needs none.
+    if (/\b(require|need)s?\b[^.?]{0,40}\b(authori[sz]ation|visa|work permit)/.test(d)) return 'No';
     const fixed = fixedAnswer(d);
     if (fixed) return fixed;
     // A U.S. citizen (fixedAnswer): always authorised to work. "What is the source of your right to work?"
@@ -860,6 +882,9 @@
       comboClose(el);
       return false;
     }
+    // Left, so the site checks it again: its "This field is required." goes.
+    settle(el.tagName === 'INPUT' ? el : el.querySelector('input') || el);
+    await wait(50);
     mark(el.closest('[class*="control"], [class*="Control"]') || el);
     return true;
   }
@@ -896,6 +921,7 @@
     el.value = option.el.value;
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
+    settle(el);
     mark(el);
   }
 
@@ -1585,6 +1611,7 @@
       if (option) {
         choosePlace(box, option);
         await wait(250);
+        settle(box);
         return true;
       }
       // Cleared, so nothing half-typed is left in the box.
@@ -1628,6 +1655,7 @@
       if (option) {
         choosePlace(el, option);
         await wait(250);
+        settle(el);
         return;
       }
       if (index === 0 && !options.length && !isCombo(el)) {
