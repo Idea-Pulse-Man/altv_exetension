@@ -47,7 +47,7 @@
   /** An option meaning "I don't wish to answer": chosen when a question offers one and the Profile has no answer. */
   const DECLINE = /(do not|don't|dont) (wish|want) to|wish not to|decline|prefer not|rather not|choose not to|not to (answer|say|disclose|specify|self[- ]?identify)/;
   /** A placeholder option ("Select…"), not an answer. */
-  const PLACEHOLDER = /^(select|choose|please select|pick one|--|—|start typing)/;
+  const PLACEHOLDER = /^[\s\-–—]*(select|choose|please select|pick one|no answer)\b|^(--|—|–)|^start typing/; // "–Select–", "-- No answer --"
   /** "How did you hear about us?" */
   const SOURCE = /how did you (hear|find|learn|come across)|where did you (hear|find|see|learn)|\b(lead|application|referral|candidate) source\b|^source\b/;
   /** Job board options, best first: Jobright AI, then any job board. */
@@ -62,7 +62,9 @@
   const FIELD =
     'input:not([type=hidden]):not([type=password]):not([type=submit]):not([type=button]):not([type=image]):not([type=reset]):not([type=search]), textarea, select';
   const COMBO =
-    'input[role=combobox], input[aria-autocomplete=list], input[aria-autocomplete=both], [role=combobox]:not(input):not(select), button[aria-haspopup=listbox]';
+    'input[role=combobox], input[aria-autocomplete=list], input[aria-autocomplete=both], [role=combobox]:not(input):not(select), button[aria-haspopup=listbox], ' +
+    // Older react-select (no roles on its input): its control box.
+    '.Select-control, [class*="__control"]:has(input):has([class*="ndicator"]), [class$="-control"]:has(input):has([class*="ndicator"]), [class*="-control "]:has(input):has([class*="ndicator"])';
 
   function visible(el) {
     if (!el || el.disabled) return false;
@@ -185,10 +187,12 @@
     if (!parts.length && el.closest('label')) parts.push(el.closest('label').innerText);
     if (!parts.length) {
       let node = el;
+      // The box's own text ("–Select– ▾") is not its question: what is around it is ("Gender").
+      const own = (el.innerText || '').trim();
       for (let depth = 0; depth < 4 && node.parentElement && !parts.length; depth += 1) {
         node = node.parentElement;
-        const text = (node.innerText || '').trim();
-        if (text.length > 5) parts.push(text);
+        const text = (own ? (node.innerText || '').replace(own, ' ') : node.innerText || '').trim();
+        if (text.length > 5 || (text.length >= 3 && /[a-z]{3}/i.test(text))) parts.push(text);
       }
     }
     if (!parts.length && el.getAttribute('placeholder')) parts.push(el.getAttribute('placeholder'));
@@ -406,6 +410,13 @@
     if (/sponsor/.test(d)) return 'No';
     // "Do you now or will you in the future require authorization to work in the US?": a citizen needs none.
     if (/\b(require|need)s?\b[^.?]{0,40}\b(authori[sz]ation|visa|work permit)/.test(d)) return 'No';
+    // "Have you lived in the US for at least the last three years?", "Do you currently reside in the U.S.?": the
+    // applicant lives in Millbrae, a U.S. citizen. Not "outside the US".
+    if (/\b(lived|live|living|resided|reside|residing|resident|based|located)\b[^.?]{0,20}\b(in|within) (the )?(us|u\.s\.?|usa|u\.s\.a\.?|united states)\b/.test(d) && !/outside/.test(d)) {
+      return 'Yes';
+    }
+    // "Have you been convicted of a felony?", criminal records: No.
+    if (/convicted|conviction|felony|felonies|misdemeanou?r|pleaded (guilty|no contest)|criminal (record|offen[cs]e|charge|histor)/.test(d)) return 'No';
     const fixed = fixedAnswer(d);
     if (fixed) return fixed;
     // A U.S. citizen (fixedAnswer): always authorised to work. "What is the source of your right to work?"
@@ -871,6 +882,11 @@
         const Event = type.startsWith('pointer') && typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
         el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, view: window, button: 0, pointerType: 'mouse' }));
       }
+    } else if (el.matches('.Select-control, [class*="control"]') && el.querySelector('input')) {
+      // An older react-select's control box: it opens on the press (mousedown), with its input focused.
+      el.querySelector('input').focus();
+      await wait(30);
+      press(el);
     } else {
       el.focus?.();
       el.click();
@@ -894,6 +910,14 @@
     if (el.tagName === 'INPUT') el.blur();
   }
 
+  /** A whole mouse click on `el`: press, release, click (some lists act on the press, some on the click). */
+  function press(el) {
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      const Event = type.startsWith('pointer') && typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+      el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, view: window, button: 0, pointerType: 'mouse' }));
+    }
+  }
+
   async function comboChoose(el, answer) {
     const options = await comboOpen(el);
     const option = pick(
@@ -905,7 +929,9 @@
       return false;
     }
     option.el.scrollIntoView?.({ block: 'nearest' });
-    option.el.click();
+    // Older react-select picks on the press (mousedown), newer lists on the click: a whole click does both.
+    if (option.el.matches('.Select-option, [class*="option"]') && !option.el.matches('[role=option]')) press(option.el);
+    else option.el.click();
     await wait(200);
     if (!comboValue(el)) {
       comboClose(el);
