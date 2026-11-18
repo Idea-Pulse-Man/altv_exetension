@@ -51,6 +51,16 @@ export function matchPage(jobs, url, info) {
   return scored.filter((s) => s.score === best).map((s) => s.job);
 }
 
+/** The start date: tomorrow; from Thursday to Sunday, the next Monday (as apply-fill.js picks it). */
+export function startDateText(now = new Date()) {
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  date.setDate(date.getDate() + ({ 4: 4, 5: 3, 6: 2, 0: 1 }[date.getDay()] ?? 1));
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const long = date.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  return `${mm}/${dd}/${date.getFullYear()} (${long})`;
+}
+
 /** `data`: what romva.space gives for the application (GET /api/auto-make/apply/:bidId). */
 export function questionsPrompt(data, questions, pageText) {
   const a = data.applicant ?? {};
@@ -97,6 +107,7 @@ export function questionsPrompt(data, questions, pageText) {
     '- The applicant is authorised to work and never needs visa sponsorship.',
     '- The applicant does not want to relocate: answer "No" to relocating or moving for the job.',
     '- The applicant is a U.S. citizen (citizenship: "U.S. Citizen"; country of citizenship: United States), is not a student (full-time or part-time: "No"), and their primary language is English. Leave a secondary or other language empty.',
+    `- Start date or availability to start ("when can you start?", "ideal start date", "availability", "when are you available?"): ${startDateText()}. Notice period: ${a.noticePeriod || 'none'}. (Availability for interviews, hours or shifts is a different question: answer it from the Resume, or leave it empty.)`,
     '- "How did you hear about us": "Jobright AI" if offered, else a job board option; as text, write "Jobright AI".',
     '- Were you referred by someone: "No".',
     '- Yes/no questions about skills or experience: answer truthfully from the Resume.',

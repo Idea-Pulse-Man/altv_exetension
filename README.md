@@ -47,7 +47,10 @@ the application form shows:
 - **Fixed answers:** relocation **No**; sponsorship **No**; authorised to
   work **Yes**; citizenship **U.S. Citizen** (country of citizenship: United
   States); full-time / part-time student **No**; primary language
-  **English** (a secondary language is left empty); salary is the middle of the posted range, or **150000** when
+  **English** (a secondary language is left empty); start date / availability
+  to start is **tomorrow**, or the **next Monday** when today is Thursday to
+  Sunday (picked in the site's calendar; interview, hours and shift
+  availability are not dates); salary is the middle of the posted range, or **150000** when
   none is given; "how did you hear about us" is **Jobright AI** (or a job board
   option); a referrer's name is never written (a required referrer box, or
   one that says "If No, type N/A", gets **N/A**).

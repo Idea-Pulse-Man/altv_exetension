@@ -243,7 +243,8 @@
     if (/\bcountry\b/.test(d)) return a.country;
     if (/address|street/.test(d)) return a.address;
     if (/location|where are you (based|located)|city,? state/.test(d)) return a.location;
-    if (/notice period|when can you start|start date|availability to start/.test(d)) return a.noticePeriod;
+    if (START_DATE.test(d)) return undefined; // a date: fillStartDate()
+    if (/notice period/.test(d)) return a.noticePeriod;
     return undefined;
   }
 
@@ -719,6 +720,7 @@
     // Text boxes, and the required one-line fields fill() left empty.
     for (const el of document.querySelectorAll('textarea, input:not([type]), input[type=text], input[type=number]')) {
       if (!visible(el) || el.readOnly || isCombo(el) || isSearch(el) || inChrome(el) || String(el.value || '').trim()) continue;
+      if (datesDone.has(el)) continue; // a start date being picked
       const label = labelOf(el);
       const question = clean(label);
       if (!question) continue;
@@ -931,6 +933,135 @@
     return typed;
   }
 
+  // ---- Start date ----
+
+  /** "When can you start?" / "Availability" as a date: not the notice period. */
+  const START_WORDS =
+    /start[\s-]?date|when (can|could|would) you (start|begin|join)|earliest (start|date|availability|possible)|availab(le|ility) to (start|begin|join)|date (you )?(can|could) (start|begin|join)|ideal start|desired start|available start|\bavailability\b|when are you available|available (from|date)|date available/;
+  /** Availability that is not a start date: interviews, hours, shifts, travel… */
+  const NOT_START = /interview|hours|per week|schedule|shift|weekend|evening|night|travel|relocat|on[\s-]?call|overtime|time ?zone|meeting/;
+  const START_DATE = { test: (d) => START_WORDS.test(d) && !NOT_START.test(d) };
+  const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+  const pad = (n) => String(n).padStart(2, '0');
+
+  /** Tomorrow; but from Thursday to Sunday, the next Monday. */
+  function startDate(now = new Date()) {
+    const date = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const add = { 4: 4, 5: 3, 6: 2, 0: 1 }[date.getDay()] ?? 1; // Thu → Mon, Fri → Mon, Sat → Mon, Sun → Mon
+    date.setDate(date.getDate() + add);
+    return date;
+  }
+
+  /** The date written the way the field asks (its placeholder), else MM/DD/YYYY. */
+  function dateText(el, date) {
+    const y = date.getFullYear();
+    const m = pad(date.getMonth() + 1);
+    const d = pad(date.getDate());
+    if (/^date/.test(el.type)) return `${y}-${m}-${d}`;
+    const hint = norm(`${el.getAttribute('placeholder') || ''} ${el.getAttribute('data-format') || ''}`);
+    if (/y{4}-m{2}-d{2}/.test(hint)) return `${y}-${m}-${d}`;
+    if (/d{2}[/.-]m{2}/.test(hint)) return `${d}/${m}/${y}`;
+    return `${m}/${d}/${y}`;
+  }
+
+  const shownMonth = (root) => {
+    const found = norm(root.innerText).match(new RegExp(`(${MONTHS.join('|')})\\s*,?\\s*(\\d{4})`));
+    return found ? { month: MONTHS.indexOf(found[1]), year: Number(found[2]) } : null;
+  };
+
+  /** An open calendar: a visible box naming a month and year, with at least 28 day numbers. */
+  function openCalendar() {
+    const candidates = document.querySelectorAll(
+      '[role=dialog], [role=grid], [role=application], table, [class*="calendar" i], [class*="picker" i], [class*="Calendar"], [class*="DayPicker"]',
+    );
+    let best = null;
+    for (const node of candidates) {
+      if (!visible(node) || !shownMonth(node)) continue;
+      if (dayCells(node).length < 28) continue;
+      if (!best || best.contains(node)) best = node; // the smallest box that is still the whole calendar
+    }
+    // The grid alone may not hold the month's name: go up to the box that does.
+    if (!best) {
+      for (const grid of document.querySelectorAll('[role=grid], table')) {
+        if (!visible(grid) || dayCells(grid).length < 28) continue;
+        let node = grid;
+        for (let i = 0; i < 4 && node.parentElement && !shownMonth(node); i += 1) node = node.parentElement;
+        if (shownMonth(node)) return node;
+      }
+    }
+    return best;
+  }
+
+  /** The day numbers in a calendar, deepest elements only, in page order. */
+  function dayCells(root) {
+    return Array.from(root.querySelectorAll('button, td, [role=gridcell], [role=button], div, span')).filter((el) => {
+      const text = norm(el.innerText);
+      if (!/^\d{1,2}$/.test(text) || !visible(el)) return false;
+      return !Array.from(el.children).some((child) => norm(child.innerText) === text);
+    });
+  }
+
+  function arrow(root, next) {
+    const buttons = Array.from(root.querySelectorAll('button, [role=button]')).filter(
+      (b) => visible(b) && !/^\d{1,2}$/.test(norm(b.innerText)),
+    );
+    const words = next ? /next|forward|→|›|»|>/ : /prev|back|←|‹|«|</;
+    const named = buttons.find((b) => words.test(norm(`${b.getAttribute('aria-label') || ''} ${b.title || ''} ${b.innerText}`)));
+    return named || (buttons.length >= 2 ? buttons[next ? buttons.length - 1 : 0] : null);
+  }
+
+  /** Clicks `date` in the open calendar (moving to its month first). */
+  async function clickDay(date) {
+    for (let step = 0; step < 14; step += 1) {
+      const root = openCalendar();
+      if (!root) return false;
+      const shown = shownMonth(root);
+      const diff = date.getFullYear() * 12 + date.getMonth() - (shown.year * 12 + shown.month);
+      if (diff !== 0) {
+        const button = arrow(root, diff > 0);
+        if (!button) return false;
+        button.click();
+        await wait(300);
+        continue;
+      }
+      // This month's days run from its first "1": the days before it are last month's, those after its end next month's.
+      const cells = dayCells(root);
+      const first = cells.findIndex((c) => norm(c.innerText) === '1');
+      const cell = first >= 0 ? cells[first + date.getDate() - 1] : null;
+      if (!cell || norm(cell.innerText) !== String(date.getDate())) return false;
+      const target = cell.closest('button, td, [role=gridcell], [role=button]') || cell;
+      if (target.getAttribute('aria-disabled') === 'true' || target.disabled) return false;
+      target.click();
+      mark(target);
+      return true;
+    }
+    return false;
+  }
+
+  const datesDone = new WeakSet();
+
+  /** A start-date field: the date typed in (as the field writes dates), then picked in its calendar if one opens. */
+  async function fillStartDate(el) {
+    const date = startDate();
+    if (/^date/.test(el.type)) {
+      setValue(el, el.type === 'datetime-local' ? `${dateText(el, date)}T09:00` : dateText(el, date));
+      return;
+    }
+    if (!el.readOnly) setValue(el, dateText(el, date));
+    el.focus();
+    el.click();
+    await wait(400);
+    if (await clickDay(date)) {
+      await wait(200);
+    } else if (!el.readOnly) {
+      // No calendar to click: Enter makes most pickers take the typed date.
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }));
+    }
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    el.blur();
+    mark(el);
+  }
+
   // ---- Filling from the Profile ----
 
   /** How long the site gets to read an attached Resume (and fill fields from it) before anything else is typed. */
@@ -975,6 +1106,15 @@
       return { filled: 0, files, unfilledRequired: 0, signIn: false, waiting: true };
     }
     if (view.note.startsWith('Attached the Resume')) view.note = '';
+
+    // Start dates: tomorrow (from Thursday to Sunday, the next Monday), picked in the calendar.
+    for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=date], input[type=datetime-local]')) {
+      if (datesDone.has(el) || !visible(el) || el.disabled || inChrome(el) || String(el.value || '').trim()) continue;
+      if (!START_DATE.test(norm(`${labelOf(el)} ${el.name || ''} ${el.getAttribute('aria-label') || ''}`))) continue;
+      datesDone.add(el);
+      void fillStartDate(el).catch(() => undefined);
+      filled += 1;
+    }
 
     // Text fields and text areas.
     for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=email], input[type=tel], input[type=url], textarea')) {
