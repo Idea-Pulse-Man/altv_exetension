@@ -575,9 +575,11 @@ async function tickJob(job) {
   if (frames.some((f) => f.state.sent)) {
     await forget(job);
     const marked = await markApplied(job);
-    await notice(job.tabId, `Sent. ${marked} This tab closes in a moment.`);
-    await note(`Sent — ${job.company} — ${job.role}. ${marked}`, marked.startsWith('Could not') ? 'warn' : 'ok');
-    setTimeout(() => chrome.tabs.remove(job.tabId).catch(() => undefined), 2500);
+    const failed = marked.startsWith('Could not');
+    // Not marked: the tab stays open, so the person sees it and changes the status themselves.
+    await notice(job.tabId, `Sent. ${marked}${failed ? ' This tab stays open.' : ' This tab closes in a moment.'}`);
+    await note(`Sent — ${job.company} — ${job.role}. ${marked}`, failed ? 'warn' : 'ok');
+    if (!failed) setTimeout(() => chrome.tabs.remove(job.tabId).catch(() => undefined), 2500);
     return;
   }
 
