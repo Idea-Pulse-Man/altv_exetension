@@ -46,11 +46,15 @@ the application form shows:
     that are kept). With a country-code picker (🇺🇸 +1) beside the box, the
     number goes in without +1 (`2133492206`); a phone box alone gets
     `+12133492206`.
-  - **Location** is the Profile's City, State, Country (*Millbrae,
-    California, United States*; its Location when City is empty). In a box
-    that suggests places as you type, the city is typed and the suggestion
-    for that city and state is picked. "Willing to relocate", "preferred
-    work location" and the like are not your location.
+  - **Location / current location** is always **Millbrae, California,
+    United States** (set in the extension, whatever the Profile says; a
+    separate City / State / Country box gets Millbrae / California / United
+    States). In a box that suggests places as you type, *Millbrae* is typed
+    and its suggestion picked; a list without Millbrae (a fixed list of metro
+    areas) gets *San Francisco Bay Area*, else *San Francisco*. A location
+    the site filled in with somewhere else is chosen again, once.
+    "Willing to relocate", "preferred work location" and the like are not
+    your location.
 - **By ChatGPT:** every question still open (text boxes, drop-downs, radios,
   tick boxes, Yes/No buttons) is answered from the Resume and the job post,
   in short plain answers. A small ChatGPT window opens and closes by itself.
@@ -64,13 +68,20 @@ the application form shows:
   none is given; "how did you hear about us" is **Jobright AI** (or a job board
   option); a referrer's name is never written (a required referrer box, or
   one that says "If No, type N/A", gets **N/A**).
-- **EEO (gender, race, Hispanic/Latino, veteran, disability):** the Profile's
-  answer, in the form's own words ("Asian" → "Asian (Not Hispanic or
-  Latino)", "I am not a veteran" → "I am not a protected veteran"). Only when
-  the Profile leaves one empty or says "Prefer not to say" does it get the
-  form's "Decline to self-identify". Any other question offering "I don't wish
-  to answer" gets that option, except work authorisation, sponsorship and
-  relocation.
+- **EEO / demographic questions** have fixed answers (set in the extension,
+  whatever the Profile says), in every kind of answer box (drop-down,
+  type-to-search and "mark all that apply" lists, radios, tick boxes, Yes/No
+  buttons), in the form's own words:
+  - gender identity: **Man** (*Male*)
+  - racial / ethnic background: **East Asian** (else *Asian (Not Hispanic or
+    Latino)*, *Asian*); Hispanic or Latino: **No**
+  - sexual orientation, transgender: **I don't wish to answer**
+  - disability: **No**
+  - veteran: **No, I am not a veteran or active member** (*I am not a
+    protected veteran*…)
+
+  Any other question offering "I don't wish to answer" gets that option,
+  except work authorisation, sponsorship and relocation.
 - A field you have already filled is never changed. A question ChatGPT
   cannot answer is left empty for you.
 

@@ -367,7 +367,8 @@
     // The last answer serves "Are you Hispanic or Latino?" (Yes / No).
     if (/hispanic|latin/.test(v)) return ['Hispanic or Latino', 'Hispanic/Latino', 'Hispanic', 'Latino', 'Latinx', 'Yes'];
     const words = {
-      asian: ['Asian'],
+      // East Asian first where a form splits Asian up (East / South / Southeast).
+      asian: ['East Asian', 'Asian (Not Hispanic or Latino)', 'Asian'],
       white: ['White', 'Caucasian'],
       black: ['Black or African American', 'Black', 'African American'],
       'american indian': ['American Indian or Alaska Native', 'American Indian', 'Native American'],
@@ -375,7 +376,8 @@
       'two or more': ['Two or More Races', 'Two or more', 'Multiracial', 'Multi-racial'],
     };
     const key = Object.keys(words).find((k) => v.includes(k));
-    return [...new Set([value, ...(key ? words[key] : []), 'No'])];
+    // The specific wordings first: a bare "Asian" would also match "South Asian".
+    return [...new Set([...(key ? words[key] : []), value, 'No'])];
   }
 
   function veteranAnswers(value) {
@@ -770,7 +772,7 @@
   }
 
   async function questions(data) {
-    const a = data?.applicant || {};
+    const a = atHome(data?.applicant || {});
     if (passwordShown() || readingFiles()) return []; // asked again once the site has read the Resume
     view.form = view.form || fields().length > 0;
     const found = [];
@@ -1137,6 +1139,15 @@
   };
 
   /** "Millbrae, California, United States" from the Profile's city, state and country; else its Location. */
+  /** Where the applicant lives, whatever the Profile says: every location question gets this. */
+  const HOME = { city: 'Millbrae', state: 'California', country: 'United States' };
+  /**
+   * The voluntary EEO answers, fixed whatever the Profile says: Man, East Asian, no disability, not a
+   * veteran. Sexual orientation, transgender and any other such question get "I don't wish to answer".
+   */
+  const EEO = { gender: 'Male', ethnicity: 'Asian', disabilityStatus: 'No, I do not have a disability', veteranStatus: 'I am not a veteran' };
+  const atHome = (a) => ({ ...a, ...HOME, ...EEO, location: `${HOME.city}, ${HOME.state}, ${HOME.country}` });
+
   function placeText(a) {
     if (!a.city) return String(a.location || '').trim();
     const state = US_STATES[norm(a.state)] ? US_STATES[norm(a.state)].replace(/\b\w/g, (c) => c.toUpperCase()) : a.state;
@@ -1191,10 +1202,8 @@
   const locationsDone = new WeakSet();
 
   /** A location box: the city typed and its suggestion picked; a plain box gets the whole place. */
-  async function fillLocation(el, a) {
-    const full = placeText(a);
-    if (!full) return;
-    const query = a.city || full.split(',')[0];
+  /** The options a box shows after `query` is typed into it (none: a plain box, or nothing found). */
+  async function typeAndList(el, query) {
     const before = new Set([...allOptions(), ...suggestionEls()]);
     typeInto(el, query);
     let options = [];
@@ -1202,19 +1211,46 @@
       await wait(120);
       options = [...comboOptionEls(el, before), ...suggestionEls().filter((o) => !before.has(o) && !el.contains(o))];
     }
-    const best = options.length ? bestPlace(options, a) : null;
-    if (best) {
-      best.scrollIntoView?.({ block: 'nearest' });
-      for (const type of ['mousedown', 'mouseup', 'click']) best.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
-      await wait(250);
-      mark(el);
-      return;
+    return options;
+  }
+
+  function choosePlace(el, option) {
+    option.scrollIntoView?.({ block: 'nearest' });
+    for (const type of ['mousedown', 'mouseup', 'click']) option.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    mark(el.closest('[class*="control"], [class*="Control"]') || el);
+  }
+
+  /**
+   * A location box: Millbrae typed and its suggestion picked. A list with no
+   * Millbrae in it (a fixed list of metro areas) gets the closest there is:
+   * San Francisco Bay Area, then San Francisco. A plain box gets the whole place.
+   */
+  async function fillLocation(el, a) {
+    const full = placeText(a);
+    if (!full) return;
+    const tries = [
+      { query: a.city || full.split(',')[0], pick: (options) => bestPlace(options, a) },
+      { query: 'San Francisco Bay Area', pick: (options) => options.find((o) => /san francisco bay area|sf bay area|bay area/.test(norm(o.innerText))) },
+      { query: 'San Francisco', pick: (options) => options.find((o) => /^san francisco\b/.test(norm(o.innerText))) },
+    ];
+    for (const [index, attempt] of tries.entries()) {
+      const options = await typeAndList(el, attempt.query);
+      const option = options.length ? attempt.pick(options) : null;
+      if (option) {
+        choosePlace(el, option);
+        await wait(250);
+        return;
+      }
+      if (index === 0 && !options.length && !isCombo(el)) {
+        setValue(el, full); // no suggestions at all: a plain box
+        return;
+      }
+      // Clear the search before the next try, so its list is a fresh one.
+      typeInto(el, '');
+      key(el, 'Escape', 27);
+      await wait(200);
     }
-    if (isCombo(el) && options.length) {
-      key(el, 'Escape', 27); // suggestions, but none is this city: left for the person
-      return;
-    }
-    setValue(el, full); // no suggestions: a plain box
+    // Nothing near Millbrae on offer: left for the person.
   }
 
   // ---- Filling from the Profile ----
@@ -1225,7 +1261,7 @@
   const readingFiles = () => Date.now() - filesAttachedAt < READ_FILES_MS;
 
   function fill(data) {
-    const a = data.applicant || {};
+    const a = atHome(data.applicant || {});
     view.company = data.company || view.company;
     if (passwordShown()) return { filled: 0, files: 0, unfilledRequired: 0, signIn: true };
     let filled = 0;
@@ -1265,9 +1301,11 @@
     // Phone and email are always the Profile's, even where the site filled in something else.
     filled += replaceContacts(a);
 
-    // Where you live: the city typed and its suggestion picked ("Millbrae, California, United States").
+    // Where you live: "Millbrae, California, United States", typed and its suggestion picked. A box the site
+    // filled with somewhere else ("San Francisco Bay Area,CA,US") is chosen again, once.
     for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=search][role=combobox]')) {
-      if (locationsDone.has(el) || !visible(el) || el.readOnly || inChrome(el) || String(el.value || '').trim() || comboValue(el)) continue;
+      if (locationsDone.has(el) || !visible(el) || el.readOnly || inChrome(el)) continue;
+      if (/millbrae/.test(`${norm(el.value)} ${comboValue(el)}`)) continue;
       if (!isLocation(el)) continue;
       locationsDone.add(el);
       void fillLocation(el, a).catch(() => undefined);

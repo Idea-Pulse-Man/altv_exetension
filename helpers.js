@@ -80,13 +80,16 @@ export function questionsPrompt(data, questions, pageText) {
   const details = [
     a.fullName,
     [a.currentTitle, a.currentCompany].filter(Boolean).join(' at '),
-    (a.city || a.location) && `lives in ${a.city ? [a.city, a.state, a.country].filter(Boolean).join(', ') : a.location}`,
+    // Fixed, as apply-fill.js fills it: every location question gets Millbrae.
+    'lives in Millbrae, California, United States (current location; for a list without Millbrae, the San Francisco Bay Area)',
     a.phone && `phone: ${a.phone}`,
     a.noticePeriod && `notice period: ${a.noticePeriod}`,
-    a.gender && `gender: ${a.gender}`,
-    a.ethnicity && `race / ethnicity: ${a.ethnicity}`,
-    a.veteranStatus && `veteran status: ${a.veteranStatus}`,
-    a.disabilityStatus && `disability: ${a.disabilityStatus}`,
+    // Fixed, as apply-fill.js fills them.
+    'gender: Man (Male)',
+    'race / ethnicity: East Asian (Asian, not Hispanic or Latino)',
+    'veteran status: No, not a veteran or active member',
+    'disability: No',
+    "sexual orientation and transgender: I don't wish to answer",
     'U.S. citizen',
     'not a student',
     'primary language: English',
