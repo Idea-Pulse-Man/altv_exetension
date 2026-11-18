@@ -89,7 +89,16 @@ the application form shows:
   is asked once more; after that it is left empty for you. If ChatGPT itself
   could not answer (signed out), it tries again a minute later.
 
-A green banner at the bottom of the page says what was filled.
+A banner at the bottom right of the page says what was filled and what is
+happening now, with a tag at the top right:
+
+| Tag | Meaning |
+| --- | --- |
+| **WORKING** (amber) | still going: the **Romva** row says *Filling the form…* or *Waiting for the site to read your Resume…*; the **ChatGPT** row says *Waiting for Romva…* or *Answering 3 question(s)… 0:42* (time so far) |
+| **RETRYING** (red) | ChatGPT could not answer (the reason is shown, e.g. signed out); it tries again when the countdown ends |
+| **FINISHED** (green) | Romva is done filling and ChatGPT answered (*Answered 3 of 3*) or had nothing to answer; *N left for you* counts questions still empty after two answers |
+
+Pressing Alt+V again, or a new page of the form, starts the status again.
 
 ### 2. Sites that need a sign-in or a new account
 

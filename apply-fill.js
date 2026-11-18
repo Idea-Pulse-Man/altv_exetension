@@ -17,6 +17,7 @@
  *                                                kind: text | one (pick one option) | many (tick any) | tick (one tick box)
  *   await window.__romvaApply.answer(list)     → puts ChatGPT's [{ id, answer }] in; fields the person touched are left alone
  *   window.__romvaApply.notice(text, choices)  → a note in the banner, with buttons [{ value, label }] to choose from
+ *   window.__romvaApply.status(s)             → the Romva / ChatGPT status rows in the banner
  *   window.__romvaApply.takePick()             → the banner button clicked, once
  *
  * Only empty fields are filled, so calling fill() again as the page renders
@@ -1439,7 +1440,7 @@
 
   // ---- The banner ----
 
-  const view = { company: '', filled: 0, files: 0, unfilledRequired: 0, form: false, note: '', choices: [] };
+  const view = { company: '', filled: 0, files: 0, unfilledRequired: 0, form: false, note: '', choices: [], status: null };
   let picked = null;
 
   function count(n) {
@@ -1448,7 +1449,7 @@
   }
 
   function render() {
-    if (!view.form && !view.note) return; // nothing to say (a sign-in page, a page still loading)
+    if (!view.form && !view.note && !view.status) return; // nothing to say (a sign-in page, a page still loading)
     let host = document.getElementById('romva-apply-banner');
     if (!host) {
       host = document.createElement('div');
@@ -1476,9 +1477,11 @@
     const help = view.form
       ? '<div style="margin-top:4px;color:#94a3b8">Check everything, answer the rest, then click Submit yourself. This tab closes after the application is sent.</div>'
       : '';
+    const st = statusHtml();
     host.shadowRoot.innerHTML = `
-      <div style="font:13px/1.45 system-ui,Segoe UI,sans-serif;background:#0f172a;color:#e5e7eb;border:1px solid #10b981;border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35)">
-        <strong style="color:#34d399">Romva</strong> ${summary}${left}${note}${choices}${help}
+      <style>@keyframes romva-spin{to{transform:rotate(360deg)}}</style>
+      <div style="font:13px/1.45 system-ui,Segoe UI,sans-serif;background:#0f172a;color:#e5e7eb;border:1px solid ${st.border};border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35)">
+        ${st.pill}<strong style="color:#34d399">Romva</strong> ${summary}${left}${st.rows}${note}${choices}${help}
       </div>`;
     for (const button of host.shadowRoot.querySelectorAll('[data-pick]')) {
       button.addEventListener('click', () => {
@@ -1488,6 +1491,77 @@
         render();
       });
     }
+  }
+
+  // ---- Status: what Romva and ChatGPT are doing (sent by the extension every few seconds) ----
+
+  let ticker = null;
+  const clock = (ms) => {
+    const sec = Math.max(0, Math.round(ms / 1000));
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  };
+  const SPIN = (color) =>
+    `<span style="display:inline-block;width:10px;height:10px;border:2px solid ${color};border-right-color:transparent;border-radius:50%;animation:romva-spin .8s linear infinite;vertical-align:-1px"></span>`;
+  const MARK = {
+    working: (c) => SPIN(c),
+    done: () => '<span style="color:#34d399;font-weight:700">✓</span>',
+    idle: () => '<span style="color:#64748b">○</span>',
+    error: () => '<span style="color:#f87171;font-weight:700">!</span>',
+  };
+
+  function row(name, mark, color, text) {
+    return `<div style="display:flex;gap:8px;align-items:center"><span style="width:16px;text-align:center">${MARK[mark](color)}</span><span style="width:58px;color:#94a3b8">${name}</span><span style="color:${color}">${text}</span></div>`;
+  }
+
+  function statusHtml() {
+    const st = view.status;
+    if (!st) return { pill: '', rows: '', border: '#10b981' };
+    const now = Date.now();
+    const romva =
+      st.romva === 'done'
+        ? row('Romva', 'done', '#34d399', 'Done filling')
+        : st.romva === 'reading'
+          ? row('Romva', 'working', '#fbbf24', 'Waiting for the site to read your Resume…')
+          : row('Romva', 'working', '#fbbf24', 'Filling the form…');
+    const c = st.chatgpt || {};
+    const left = c.left ? ` · ${c.left} left for you` : '';
+    const chatgpt =
+      c.stage === 'working'
+        ? row('ChatGPT', 'working', '#60a5fa', `Answering ${c.count} question(s)… ${clock(now - c.since)}`)
+        : c.stage === 'retry'
+          ? row('ChatGPT', 'error', '#f87171', `Could not answer${c.reason ? ` (${esc(c.reason)})` : ''}. Trying again in ${clock(c.at - now)}`)
+          : c.stage === 'done'
+            ? row('ChatGPT', 'done', '#34d399', `Answered ${c.answered} of ${c.count}${left}`)
+            : c.stage === 'none'
+              ? row('ChatGPT', 'done', '#34d399', `No questions needed ChatGPT${left}`)
+              : row('ChatGPT', 'idle', '#94a3b8', 'Waiting for Romva…');
+    const pill = st.finished
+      ? '<span style="float:right;margin-left:8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#052e16;background:#34d399;border-radius:999px;padding:1px 8px">FINISHED</span>'
+      : c.stage === 'retry'
+        ? '<span style="float:right;margin-left:8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#450a0a;background:#f87171;border-radius:999px;padding:1px 8px">RETRYING</span>'
+        : '<span style="float:right;margin-left:8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#451a03;background:#fbbf24;border-radius:999px;padding:1px 8px">WORKING</span>';
+    const border = st.finished ? '#10b981' : c.stage === 'retry' ? '#f87171' : '#f59e0b';
+    return {
+      pill,
+      rows: `<div style="margin-top:8px;padding:6px 8px;background:#111c33;border-radius:8px;display:flex;flex-direction:column;gap:3px">${romva}${chatgpt}</div>`,
+      border,
+    };
+  }
+
+  /** The extension's status: { romva, chatgpt: { stage, … }, finished }. */
+  function status(next) {
+    view.status = next || null;
+    // Clocks tick in the banner itself between the extension's updates.
+    const live = ['working', 'retry'].includes(next?.chatgpt?.stage);
+    if (live && !ticker) {
+      ticker = setInterval(() => {
+        if (!view.choices.length) render();
+      }, 1000);
+    } else if (!live && ticker) {
+      clearInterval(ticker);
+      ticker = null;
+    }
+    render();
   }
 
   function notice(text, choices = []) {
@@ -1502,5 +1576,5 @@
     return value;
   }
 
-  window.__romvaApply = { state, fill, submitted, questions, answer, notice, takePick };
+  window.__romvaApply = { state, fill, submitted, questions, answer, notice, status, takePick };
 })();

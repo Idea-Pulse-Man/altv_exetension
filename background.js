@@ -180,7 +180,48 @@ function newJob(job, tabId, manual) {
     readingSince: 0,
     ask: null, // the ChatGPT chat in progress: { requestId, keys, frameIds, count, startedAt, windowId }
     signInNoted: null,
+    ...freshStatus(),
   };
+}
+
+/** The banner's status for a page just loaded: Romva fills, ChatGPT has not looked yet. */
+function freshStatus() {
+  return {
+    romva: 'working', // 'working' | 'reading' (the site reads the Resume) | 'done'
+    quietPasses: 0, // fill passes in a row that typed nothing
+    questionsChecked: 0, // when the page's open questions were last read and none needed ChatGPT
+    lastAnswer: null, // { answered, count } from ChatGPT's last answer
+    askError: '',
+    leftForYou: 0, // questions ChatGPT answered twice that are still empty
+    shownStatus: null,
+  };
+}
+
+/** What Romva and ChatGPT are doing on this tab, for the banner. */
+function statusOf(job) {
+  const now = Date.now();
+  const romva = now >= job.fillUntil ? 'done' : job.romva ?? 'working';
+  let chatgpt;
+  if (job.ask) chatgpt = { stage: 'working', count: job.ask.count, since: job.ask.startedAt };
+  else if (now < job.askAfter) chatgpt = { stage: 'retry', at: job.askAfter, reason: job.askError || '' };
+  else if (job.lastAnswer) chatgpt = { stage: 'done', ...job.lastAnswer };
+  else if (job.questionsChecked) chatgpt = { stage: 'none' };
+  else chatgpt = { stage: 'waiting' };
+  chatgpt.left = job.leftForYou ?? 0;
+  return { romva, chatgpt, finished: romva === 'done' && (chatgpt.stage === 'done' || chatgpt.stage === 'none') };
+}
+
+/** The status rows in the tab's banner, sent again only when they change. */
+async function showStatus(job) {
+  const status = statusOf(job);
+  const key = JSON.stringify(status);
+  if (key === job.shownStatus) return;
+  job.shownStatus = key;
+  try {
+    await run(job.tabId, 0, (st) => window.__romvaApply.status?.(st), [status], 4000);
+  } catch {
+    job.shownStatus = null; // navigating: sent again on the next look
+  }
 }
 
 async function dataFor(bidId, { fresh = false } = {}) {
@@ -351,8 +392,9 @@ async function askFailed(job, error, keys = job.ask?.keys ?? []) {
   job.askAfter = Date.now() + 60_000;
   await save();
   const reason = String(error).replace(/\.\s*$/, '');
+  job.askError = reason;
   await note(`ChatGPT: ${reason} — ${job.company}`, 'error');
-  await notice(job.tabId, `ChatGPT could not answer just now (${reason}), so nothing was typed. Romva tries again in a minute.`);
+  await showStatus(job);
 }
 
 /** The page's open questions not yet sent to ChatGPT: answered by it in the background. */
@@ -383,7 +425,12 @@ function answerQuestions(job, frames) {
         .flat()
         .filter((q) => !job.asked.includes(askKey(q)) && (job.tries[askKey(q)] ?? 0) < 2)
         .slice(0, QUESTIONS_PER_ASK);
-      if (!fresh.length) return;
+      job.leftForYou = lists.flat().filter((q) => (job.tries[askKey(q)] ?? 0) >= 2).length;
+      // While the site reads the Resume, questions() lists nothing yet: that is not "no questions".
+      if (!fresh.length) {
+        if (job.romva !== 'reading') job.questionsChecked = Date.now();
+        return;
+      }
       keys = fresh.map(askKey);
       job.asked.push(...keys);
 
@@ -394,7 +441,8 @@ function answerQuestions(job, frames) {
       const requestId = crypto.randomUUID();
       job.ask = { requestId, keys, frameIds: [...new Set(fresh.map((q) => q.frameId))], count: fresh.length, startedAt: Date.now(), windowId: null };
       await save();
-      await notice(job.tabId, `Asking ChatGPT ${fresh.length} question(s)…`);
+      job.askError = '';
+      await showStatus(job);
       await note(`Asking ChatGPT ${fresh.length} question(s) — ${job.company}`);
 
       const questions = fresh.map(({ frameId, ...q }) => q);
@@ -451,15 +499,10 @@ async function onAnswer(message, sender) {
   for (const key of keys) job.tries[key] = (job.tries[key] ?? 0) + 1;
   job.asked = job.asked.filter((k) => !keys.includes(k));
   await save();
+  job.lastAnswer = { answered: Math.min(typed, count), count };
+  job.askError = '';
   await note(`ChatGPT answered ${typed} of ${count} question(s) — ${job.company}`);
-  await notice(
-    job.tabId,
-    typed === count
-      ? `ChatGPT answered ${typed} question(s). Check everything, then click Submit.`
-      : keys.every((k) => job.tries[k] >= 2)
-        ? `ChatGPT answered ${typed} of ${count} question(s); the rest are left for you.`
-        : `ChatGPT answered ${typed} of ${count} question(s); asking again for the rest…`,
-  );
+  await showStatus(job);
 }
 
 // ---------------------------------------------------------------------------
@@ -467,8 +510,8 @@ async function onAnswer(message, sender) {
 
 async function fillPage(job, frames) {
   const data = await dataFor(job.bidId).catch(() => null);
-  if (!data) return;
-  await Promise.all(
+  if (!data) return [];
+  return Promise.all(
     fillTargets(frames).map((f) => run(job.tabId, f.frameId, (d) => window.__romvaApply.fill(d), [data], 15_000).catch(() => null)),
   );
 }
@@ -523,8 +566,22 @@ async function tickJob(job) {
     }
     return;
   }
-  if (Date.now() < job.fillUntil) await fillPage(job, frames);
+  if (Date.now() < job.fillUntil) {
+    const passes = (await fillPage(job, frames)).filter(Boolean);
+    if (passes.some((r) => r.waiting)) {
+      job.romva = 'reading';
+      job.quietPasses = 0;
+    } else if (passes.some((r) => r.filled > 0 || r.files > 0)) {
+      job.romva = 'working';
+      job.quietPasses = 0;
+    } else if (passes.length) {
+      // Two quiet passes in a row (5 s): the location and date pickers typing in the background are done too.
+      job.quietPasses = (job.quietPasses ?? 0) + 1;
+      if (job.quietPasses >= 2) job.romva = 'done';
+    }
+  }
   answerQuestions(job, frames);
+  await showStatus(job);
 }
 
 let pumping = false;
@@ -567,7 +624,7 @@ async function start(job, tab) {
   jobs.set(tab.id, newJob(job, tab.id, true));
   await save();
   for (const windowId of chats) await chrome.windows.remove(windowId).catch(() => undefined);
-  await notice(tab.id, `Filling this in for ${job.company} — ${job.role}. ChatGPT answers the questions in a moment.`);
+  await notice(tab.id, `For ${job.company} — ${job.role}.`);
   await note(`${KEY}: filling ${job.company} — ${job.role}`);
   void pump();
 }
@@ -728,6 +785,7 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
     if (!job) return;
     job.loadedAt = Date.now();
     job.fillUntil = Date.now() + FILL_FOR_MS;
+    Object.assign(job, freshStatus(), { askError: job.askError });
     void pump();
   });
 });
