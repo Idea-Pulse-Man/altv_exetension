@@ -70,13 +70,20 @@ the application form shows:
   - **Place of Residence / Country of residence** is **United States**: in a
     box that suggests as you type, *United States* is typed and its
     suggestion clicked (typed text alone is often not taken as a choice).
+- **Résumé as text:** a box that wants the Resume pasted (a "Résumé" box under
+  a text toolbar, "Paste your resume") gets it as text: name and contact, then
+  the summary, skills and each job (title, company, bullets) of this
+  application's Resume. A cover letter box gets the letter, and "Comments
+  about your legal availability to work" gets *I am a U.S. citizen,
+  authorized to work in the United States without sponsorship.* Any other
+  question in a text editor is answered by ChatGPT.
 - **By ChatGPT:** every question still open (text boxes, drop-downs, radios,
   tick boxes, Yes/No buttons, boxes that suggest as you type) is answered
   from the Resume and the job post, in short plain answers. In a box that
   suggests as you type, the answer is typed and the matching suggestion
   clicked. A small ChatGPT window opens and closes by itself.
 - **Fixed answers:** relocation **No**; sponsorship **No** ("require authorization to work" **No**;
-  "authorized without the need for sponsorship" **Yes**); convicted of a felony / criminal record **No**;
+  "authorized / legally allowed to work without sponsorship" **Yes**); convicted of a felony / criminal record **No**;
   lived in the US (for the last N years) **Yes**; college GPA **3.8** (a list of ranges: the one holding 3.8);
   remote work: works from where you live **Yes**, time zone **Pacific
   (America/Los_Angeles)** (a time zone the site filled in from the computer's
@@ -93,8 +100,9 @@ the application form shows:
   availability are not dates); OFAC / export control ("a citizen or resident
   of Cuba, Iran, North Korea, Russia, Syria…?") **No**; "If yes to the
   previous question… if no, list N/A" **N/A**; salary is the middle of the posted range, or **150000** when
-  none is given; "how did you hear about us" is **Jobright AI** (or a job board
-  option); a referrer's name is never written (a required referrer box, or
+  none is given; "how did you hear about us" is **Jobright AI**, else a job
+  board (a job board option, **LinkedIn**, **Indeed**, Glassdoor…, "Online" /
+  "Company website"), never Job Fair or a referral; a referrer's name is never written (a required referrer box, or
   one that says "If No, type N/A", gets **N/A**).
 - **EEO / demographic questions** have fixed answers (set in the extension,
   whatever the Profile says), in every kind of answer box (drop-down,
@@ -170,6 +178,8 @@ login, a step that shows its upload later), press **Alt+R** on that page:
 - Every upload box on the page gets its file now: the Resume where the page
   says resume, the cover letter where it says cover letter. Also on a page
   with a password box, and also a box that already has a file.
+- A page that wants the Resume as text (a "Résumé" box under a text
+  toolbar): the Resume is pasted there as text.
 - A page with no upload box yet, only buttons (**My Computer** / Google Drive
   / Dropbox, **Upload**, **Browse**…): Romva presses *My Computer* (or
   *Upload*) under the Resume heading, and under the Cover letter heading, and

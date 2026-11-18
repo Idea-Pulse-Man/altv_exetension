@@ -784,8 +784,15 @@ async function onUploadKey(tab) {
   } catch (error) {
     return notice(tab.id, `Romva could not load ${job.company} from romva.space (${error.message})`);
   }
-  const files = { resume: data.resume ?? null, coverLetter: data.coverLetter ?? null };
-  if (!files.resume && !files.coverLetter) return notice(tab.id, `romva.space has no Resume or cover letter PDF for ${job.company} yet.`);
+  // The PDFs, and the text for a box that wants the Resume pasted ("Résumé" under a toolbar).
+  const files = {
+    resume: data.resume ?? null,
+    coverLetter: data.coverLetter ?? null,
+    resumeText: data.resumeText ?? '',
+    coverLetterText: data.coverLetterText ?? '',
+    applicant: data.applicant ?? {},
+  };
+  if (!files.resume && !files.coverLetter && !files.resumeText) return notice(tab.id, `romva.space has no Resume or cover letter for ${job.company} yet.`);
   const results = await Promise.all(
     (await pageFrames(tab.id)).map((f) =>
       run(tab.id, f.frameId, (d) => window.__romvaApply.uploadFiles(d), [files], 8000).then(
@@ -795,9 +802,11 @@ async function onUploadKey(tab) {
     ),
   );
   const done = { resume: false, coverLetter: false };
+  const pasted = new Set();
   for (const x of results) {
     done.resume ||= !!x?.r?.resume;
     done.coverLetter ||= !!x?.r?.coverLetter;
+    for (const kind of x?.r?.pasted ?? []) pasted.add(kind);
   }
   // No file box for it yet: its "My Computer" / "Upload" button pressed, and the file handed over.
   for (const kind of ['resume', 'coverLetter']) {
@@ -814,10 +823,19 @@ async function onUploadKey(tab) {
       }
     }
   }
-  const put = [done.resume && 'Resume', done.coverLetter && 'cover letter'].filter(Boolean);
+  const name = (kind) => (kind === 'resume' ? 'Resume' : 'cover letter');
+  const attachedKinds = ['resume', 'coverLetter'].filter((k) => done[k] && !pasted.has(k)).map(name);
+  const pastedKinds = [...pasted].map(name);
+  const put = [...attachedKinds, ...pastedKinds];
   const missed = [files.resume && !done.resume && 'Resume', files.coverLetter && !done.coverLetter && 'cover letter'].filter(Boolean);
   const text = put.length
-    ? `Attached the ${put.join(' and ')}.${missed.length ? ` No place for the ${missed.join(' or ')} on this page.` : ''}`
+    ? [
+        attachedKinds.length ? `Attached the ${attachedKinds.join(' and ')}.` : '',
+        pastedKinds.length ? `Pasted the ${pastedKinds.join(' and ')} as text.` : '',
+        missed.length ? `No place for the ${missed.join(' or ')} on this page.` : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
     : 'Romva found no place to upload the Resume on this page (no file box and no "My Computer" / "Upload" button). Click into the page where it goes, or attach it yourself.';
   await notice(tab.id, text);
   await note(`Alt+R — ${job.company}: ${text}`, put.length ? 'ok' : 'warn');

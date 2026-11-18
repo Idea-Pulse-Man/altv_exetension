@@ -51,7 +51,14 @@
   /** "How did you hear about us?" */
   const SOURCE = /how did you (hear|find|learn|come across)|where did you (hear|find|see|learn)|\b(lead|application|referral|candidate) source\b|^source\b/;
   /** Job board options, best first: Jobright AI, then any job board. */
-  const JOB_BOARDS = [/job ?right|job ?light/, /job ?board|job site|online job|job (search )?(website|platform)/];
+  const JOB_BOARDS = [
+    /job ?right|job ?light/,
+    /job ?board|job site|online job|job (search )?(website|platform)|job posting/,
+    /linkedin/,
+    /indeed/,
+    /glassdoor|ziprecruiter|monster|\bdice\b|wellfound|angel ?list|built ?in|simplyhired|careerbuilder|hired\.com|otta|welcome to the jungle/,
+    /online|internet|web ?site|career(s)? (site|page)|search engine|google/,
+  ];
   /** A referrer's name or email: never filled in. */
   const REFERRER = /referr(er|ed by|al name)|who referred|referring (employee|person)|name of (the )?(person|employee) who/;
   /** Salary questions: ChatGPT answers them (the middle of the posted range, else 150000). */
@@ -336,11 +343,134 @@
 
   const affirmative = (value) => /^(yes|y|true|tick|ticked|check|checked|agree)\b/.test(norm(value));
 
+  /** A box for the Resume as text ("Résumé", "Paste your resume", "CV"): not a link to it, not the cover letter. */
+  const RESUME_BOX = /r[eé]sum[eé]|\bcv\b|curriculum vitae/;
+  const NOT_RESUME_BOX = /cover|link|url|upload|attach|file|headline|summary of|title/;
+  /** "Comments about your legal availability to work", "Visa status": the applicant's status, in one sentence. */
+  const LEGAL_COMMENT =
+    /legal (availability|status)|work (authori[sz]ation|eligibility|permit) (comment|detail|status|explain)|comments? (about|on|regarding) (your )?(legal|work|visa|immigration)|immigration status|visa status|citizenship status/;
+  const LEGAL_TEXT = 'I am a U.S. citizen, authorized to work in the United States without sponsorship.';
+
+  /**
+   * The Resume as plain text, for a box that wants it pasted: name and
+   * contact, then the summary, skills and each job (title, company, bullets)
+   * of this application's Resume. '' when romva.space sent no Resume.
+   */
+  function resumeText(data) {
+    let doc = null;
+    try {
+      doc = JSON.parse(data?.resumeText || '');
+    } catch {
+      return '';
+    }
+    if (!doc || typeof doc !== 'object') return '';
+    const a = atHome(data.applicant || {});
+    const name = a.fullName || [a.firstName, a.lastName].filter(Boolean).join(' ');
+    const contact = [a.email, a.phone, placeText(a), a.linkedin, a.github, a.website].filter((x) => String(x || '').trim());
+    const lines = [name, contact.join(' | ')].filter(Boolean);
+    if (doc.summary) lines.push('', 'SUMMARY', String(doc.summary));
+    if (Array.isArray(doc.skills) && doc.skills.length) lines.push('', 'SKILLS', ...doc.skills.map(String));
+    const titles = Array.isArray(doc.roleTitles) ? doc.roleTitles : [];
+    if (titles.length) {
+      lines.push('', 'EXPERIENCE');
+      titles.forEach((title, i) => {
+        const company = Array.isArray(doc.companies) ? doc.companies[i] : '';
+        lines.push(...(i ? [''] : []), company ? `${title} — ${company}` : String(title));
+        for (const bullet of (Array.isArray(doc.bullets?.[i]) ? doc.bullets[i] : [])) lines.push(`- ${bullet}`);
+      });
+    }
+    return lines.join('\n').trim();
+  }
+
+  /** What a big text box (or rich-text editor) labelled `own` gets from the rules: the Resume, cover letter, legal status. */
+  function boxText(own, data) {
+    if (/cover[\s_-]*letter/.test(own)) return data.coverLetterText || undefined;
+    if (RESUME_BOX.test(own) && !NOT_RESUME_BOX.test(own)) return resumeText(data) || undefined;
+    if (LEGAL_COMMENT.test(own)) return LEGAL_TEXT;
+    return undefined;
+  }
+
+  // ---- Rich-text editors (a toolbar over a box: contenteditable, or an editor in its own frame) ----
+
+  /** The page's rich-text editors: { key (the box or its frame), body (where the text goes), doc }. */
+  function richEditors() {
+    const out = [];
+    for (const el of document.querySelectorAll('[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]')) {
+      if (!visible(el) || inChrome(el) || el.closest('#romva-apply-banner') || el.parentElement?.closest('[contenteditable]')) continue;
+      out.push({ key: el, body: el, doc: document });
+    }
+    for (const frame of document.querySelectorAll('iframe')) {
+      let doc = null;
+      try {
+        doc = frame.contentDocument; // an editor's own frame is the page's (about:blank): readable
+      } catch {
+        doc = null;
+      }
+      if (!doc?.body || !visible(frame)) continue;
+      if (doc.designMode === 'on' || doc.body.isContentEditable) out.push({ key: frame, body: doc.body, doc });
+    }
+    return out;
+  }
+
+  /**
+   * An editor's question: its own label ("Résumé *"), found around it — not
+   * its toolbar's buttons (B I U), which are its nearest text.
+   */
+  function editorLabel(key) {
+    const named = (key.getAttribute('aria-labelledby') || '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.innerText || '')
+      .join(' ')
+      .trim();
+    if (named) return named;
+    if (key.getAttribute('aria-label')) return key.getAttribute('aria-label');
+    let node = key;
+    for (let depth = 0; depth < 5 && node.parentElement && node.parentElement !== document.body; depth += 1) {
+      node = node.parentElement;
+      const label = Array.from(node.querySelectorAll('label, legend, [class*="label" i], h1, h2, h3, h4, h5, h6')).find(
+        (l) => !l.contains(key) && !l.closest('[role=toolbar], [class*="toolbar" i]') && norm(l.innerText),
+      );
+      if (label) return label.innerText;
+    }
+    return labelOf(key);
+  }
+
+  /** Puts `text` in a rich-text editor as the editor's own typing does (so the editor keeps it), line by line. */
+  function setRich(editor, text) {
+    const { body, doc } = editor;
+    body.focus();
+    const selection = doc.getSelection();
+    const range = doc.createRange();
+    range.selectNodeContents(body);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const html = String(text)
+      .split('\n')
+      .map((line) => esc(line))
+      .join('<br>');
+    let ok = false;
+    try {
+      ok = doc.execCommand('insertHTML', false, html);
+    } catch {
+      ok = false;
+    }
+    if (!ok || !norm(body.innerText)) body.innerHTML = html;
+    body.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    body.dispatchEvent(new Event('change', { bubbles: true }));
+    mark(editor.key);
+  }
+  const richDone = new WeakSet();
+
   /** The text to type into a field described as `d`, or undefined when it is not one we know. */
   function textFor(d, el, a, data) {
     const isTextarea = el.tagName === 'TEXTAREA';
-    if (isTextarea && /cover[\s_-]*letter/.test(d)) return data.coverLetterText || undefined;
-    if (isTextarea) return undefined; // free-text questions: ChatGPT answers them (questions())
+    if (isTextarea) {
+      const known = boxText(norm(`${clean(labelOf(el))} ${el.name || ''} ${el.id || ''}`), data);
+      if (known) return known;
+      if (/cover[\s_-]*letter/.test(d)) return data.coverLetterText || undefined;
+      return undefined; // free-text questions: ChatGPT answers them (questions())
+    }
     const own = norm(`${labelOf(el)} ${el.name || ''}`);
     if (REFERRER.test(own)) return referrerText(el, labelOf(el)); // a referrer's name is never written
     if (SOURCE.test(own)) return 'Jobright AI';
@@ -434,12 +564,16 @@
 
   /** Questions with a fixed answer for this applicant, which "I don't wish to answer" never overrides. */
   function ruleAnswer(d, a) {
-    // "Are you authorized to work in the US without (the need for) sponsorship?": Yes.
-    if (/authori[sz]ed|eligible|able to work|right to work/.test(d) && /without (the )?(need (for|of) |requiring |needing )?(a |any |visa |employer |employment )*sponsor/.test(d)) {
-      return 'Yes';
+    // Sponsorship. "Are you (legally allowed / authorized / able) to work … without (the need for) sponsorship?": Yes.
+    // "Will you require sponsorship?": No, even with a hint after it ("select No if you can work without sponsorship").
+    if (/sponsor/.test(d)) {
+      const withoutIt = /without (the )?(need (for|of) |requiring |needing |any )?(a |any |visa |employer |employment |company )*sponsor\w*/g;
+      const rest = d.replace(withoutIt, ' ');
+      if (/\b(require|need)s?\b[^.?]{0,30}sponsor/.test(rest)) return 'No';
+      if (rest !== d) return 'Yes';
+      // The applicant never needs a visa sponsored, for any country.
+      return 'No';
     }
-    // The applicant never needs a visa sponsored, for any country.
-    if (/sponsor/.test(d)) return 'No';
     // "Do you now or will you in the future require authorization to work in the US?": a citizen needs none.
     if (/\b(require|need)s?\b[^.?]{0,40}\b(authori[sz]ation|visa|work permit)/.test(d)) return 'No';
     // "Have you lived in the US for at least the last three years?", "Do you currently reside in the U.S.?": the
@@ -723,6 +857,29 @@
       uploads.set(el, { file, tries: 1, at: Date.now() });
       out[kind] = true;
     }
+    // No file box for it, but a box that wants it as text ("Résumé" under a toolbar, "Paste your resume"): pasted there.
+    out.pasted = [];
+    for (const kind of ['resume', 'coverLetter']) {
+      if (out[kind]) continue;
+      const text = kind === 'resume' ? resumeText(data) : data.coverLetterText;
+      if (!text) continue;
+      const wants = (label) => {
+        const own = norm(clean(label));
+        return kind === 'resume' ? RESUME_BOX.test(own) && !NOT_RESUME_BOX.test(own) : /cover[\s_-]*letter/.test(own);
+      };
+      const editor = richEditors().find((e) => wants(editorLabel(e.key)));
+      const box = editor ? null : Array.from(document.querySelectorAll('textarea')).find((t) => visible(t) && !inChrome(t) && wants(labelOf(t)));
+      if (editor) {
+        setRich(editor, text);
+        richDone.add(editor.key);
+      } else if (box) {
+        setValue(box, text);
+      } else {
+        continue;
+      }
+      out[kind] = true;
+      out.pasted.push(kind);
+    }
     for (const el of document.querySelectorAll('[data-romva-upload]')) el.removeAttribute('data-romva-upload');
     for (const kind of ['resume', 'coverLetter']) {
       if (out[kind] || !data[kind]) continue;
@@ -774,6 +931,8 @@
       if (buttons.some((b) => /^submit$/i.test(b.getAttribute('type') || '') || !norm(b.innerText) || norm(b.innerText).length > 40)) continue;
       if (buttons.some((b) => /submit|apply|next|back|continue|save|cancel|upload|attach|remove|replace/.test(norm(b.innerText)))) continue;
       if (buttons.some((b) => b.getAttribute('aria-haspopup'))) continue;
+      // A text editor's toolbar (B / I / U) is not a question.
+      if (parent.closest('[role=toolbar], [class*="toolbar" i], [class*="editor" i] [class*="button" i]')) continue;
       let container = parent;
       let question = '';
       for (let depth = 0; depth < 4 && container.parentElement; depth += 1) {
@@ -1117,6 +1276,23 @@
       );
     }
 
+    // Rich-text boxes: the Resume / cover letter / legal status from the rules, any other question by ChatGPT.
+    for (const editor of richEditors()) {
+      if (norm(editor.body.innerText)) continue;
+      const label = editorLabel(editor.key);
+      const question = clean(label);
+      if (!question) continue;
+      const known = boxText(norm(question), data || {});
+      if (known && !richDone.has(editor.key)) {
+        richDone.add(editor.key);
+        setRich(editor, known);
+        settled += 1;
+        continue;
+      }
+      if (known) continue;
+      register(editor.key, { kind: 'text', via: 'rich', editor, question, required: /\*/.test(label), multiline: true }, found);
+    }
+
     // Drop-downs.
     for (const el of document.querySelectorAll('select')) {
       if (!shown(el) || inChrome(el) || (el.value && el.selectedIndex > 0)) continue;
@@ -1356,6 +1532,12 @@
   }
 
   async function put(entry, values) {
+    if (entry.via === 'rich') {
+      const { editor } = entry;
+      if (!editor.key.isConnected || (!entry.force && norm(editor.body.innerText))) return false;
+      setRich(editor, values.join('\n'));
+      return true;
+    }
     if (entry.via === 'search') {
       // Typed, and the suggestion that matches ChatGPT's answer picked.
       const el = entry.el;
@@ -1942,6 +2124,16 @@
         setValue(el, value);
         filled += 1;
       }
+    }
+
+    // Rich-text boxes (a toolbar over them): "Résumé" gets the Resume as text, a cover letter box the letter.
+    for (const editor of richEditors()) {
+      if (richDone.has(editor.key) || norm(editor.body.innerText)) continue;
+      const text = boxText(norm(clean(editorLabel(editor.key))), data);
+      if (!text) continue;
+      richDone.add(editor.key);
+      setRich(editor, text);
+      filled += 1;
     }
 
     // Drop-downs.
