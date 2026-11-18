@@ -31,7 +31,13 @@ the application form shows:
 
 - **Files first:** this application's Resume and cover letter PDFs are
   attached (named as in your Resume folder, e.g.
-  `Jonathan_Bai_Curai_Health_resume.pdf`). Then it waits 8 seconds: many sites
+  `Jonathan_Bai_Curai_Health_resume.pdf`). They come from romva.space with the
+  application, so it does not matter which computer made them. They are
+  attached once the page has finished loading (Greenhouse sets up its upload
+  in the background; a file given before that fails with *Cannot read
+  properties of undefined (reading 'uploadFile')*). If the site still says the
+  upload failed, the file is given again every 4 seconds for about 30 seconds;
+  after that the banner asks you to attach it yourself. Then it waits 8 seconds: many sites
   (Lever, Ashby…) read the Resume and fill name, phone, current company… from
   it, so the form matches the Resume. Only the fields still empty are filled
   after that.
@@ -59,7 +65,9 @@ the application form shows:
   tick boxes, Yes/No buttons) is answered from the Resume and the job post,
   in short plain answers. A small ChatGPT window opens and closes by itself.
 - **Fixed answers:** relocation **No**; sponsorship **No**; authorised to
-  work **Yes**; citizenship **U.S. Citizen** (country of citizenship: United
+  work **Yes** ("source of your right to work": *Citizen or permanent
+  resident*); a country list without the United States: **Other** (its
+  "please specify" box gets United States); citizenship **U.S. Citizen** (country of citizenship: United
   States); full-time / part-time student **No**; primary language
   **English** (a secondary language is left empty); start date / availability
   to start is **tomorrow**, or the **next Monday** when today is Thursday to

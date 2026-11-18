@@ -64,6 +64,9 @@
   function visible(el) {
     if (!el || el.disabled) return false;
     if (el.type === 'file') return true; // file inputs are often hidden behind a styled button
+    // A drop-down's hidden twin for the browser's "required" check (react-select's
+    // <input required tabindex="-1" aria-hidden="true">): not a box to type in.
+    if (el.getAttribute?.('aria-hidden') === 'true' && el.getAttribute('tabindex') === '-1') return false;
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none') return false;
     const rect = el.getBoundingClientRect();
@@ -181,9 +184,11 @@
   /** A country-code picker ("+1", a flag) beside a phone box: the box then wants the national number only. */
   function hasCodePicker(el) {
     let node = el.parentElement;
-    for (let depth = 0; depth < 4 && node; depth += 1, node = node.parentElement) {
+    for (let depth = 0; depth < 5 && node; depth += 1, node = node.parentElement) {
       for (const other of node.querySelectorAll('select, button, [role=combobox], [role=button], span, div')) {
         if (other === el || other.contains(el) || !visible(other)) continue;
+        // Greenhouse: a "Country" drop-down ("United States +1") beside the phone box.
+        if (other.matches('select, [role=combobox]') && /^(phone )?country( code)?\s*\*?$/.test(norm(labelOf(other)))) return true;
         if (other.tagName === 'SELECT') {
           if (/\+\s?\d{1,3}\b/.test(other.options[other.selectedIndex]?.text || '')) return true;
           continue;
@@ -340,8 +345,11 @@
     if (/sponsor/.test(d)) return 'No';
     const fixed = fixedAnswer(d);
     if (fixed) return fixed;
-    // A U.S. citizen (fixedAnswer): always authorised to work.
-    if (/authori[sz]ed to work|legally (authori[sz]ed|eligible|able)|eligible to work|right to work/.test(d)) return 'Yes';
+    // A U.S. citizen (fixedAnswer): always authorised to work. "What is the source of your right to work?"
+    // offers kinds of status rather than Yes / No: the citizen one.
+    if (/authori[sz]ed to work|legally (authori[sz]ed|eligible|able)|eligible to work|right to work|work authori[sz]ation/.test(d)) {
+      return ['Yes', 'U.S. Citizen', 'US Citizen', 'Citizen or permanent resident', 'Citizen'];
+    }
     // The applicant does not want to move for work.
     if (/relocat/.test(d)) return 'No';
     return undefined;
@@ -425,7 +433,8 @@
     add(/\brace\b|ethnic|hispanic|latin[oax]/, raceAnswers(a.ethnicity));
     add(/veteran/, veteranAnswers(a.veteranStatus));
     add(/disabilit/, disabilityAnswers(a.disabilityStatus));
-    add(/country/, a.country ? [a.country] : []);
+    // A list of countries without the United States (a job abroad) has "Other"; its "please specify" box gets the country.
+    add(/country/, a.country ? [a.country, 'United States of America', 'USA', 'Other'] : []);
     add(/\bstate\b|province/, a.state ? [a.state] : []);
     return found.sort((x, y) => x[0] - y[0]).flatMap(([, answers]) => answers);
   }
@@ -676,7 +685,8 @@
     for (const node of [el, el.querySelector?.('input')].filter(Boolean)) {
       for (const id of `${node.getAttribute('aria-controls') || ''} ${node.getAttribute('aria-owns') || ''}`.split(/\s+/).filter(Boolean)) {
         const list = document.getElementById(id);
-        const found = list ? fresh(Array.from(list.querySelectorAll('[role=option]'))) : [];
+        // The list this drop-down itself controls: all of it is its own, even if it was already open.
+        const found = list ? Array.from(list.querySelectorAll('[role=option]')).filter((o) => visible(o) && !el.contains(o)) : [];
         if (found.length) return found;
       }
     }
@@ -693,9 +703,19 @@
   /** Opens the drop-down; its options, or [] when none appeared (a search-as-you-type box). */
   async function comboOpen(el) {
     const before = new Set(allOptions());
+    // Already open (left open by the page, or by a box typed in just before): clicking again would close it.
+    if (el.getAttribute('aria-expanded') === 'true') {
+      const found = comboOptionEls(el, new Set());
+      if (found.length) return found;
+    }
     if (el.tagName === 'INPUT') {
       el.focus();
-      el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window, button: 0 }));
+      await wait(30); // React (react-select) takes in the focus first; then the press opens the list
+      // A whole click, as a mouse makes it: Greenhouse's drop-downs open only on the full sequence, not on a press alone.
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+        const Event = type.startsWith('pointer') && typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+        el.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, view: window, button: 0, pointerType: 'mouse' }));
+      }
     } else {
       el.focus?.();
       el.click();
@@ -741,6 +761,7 @@
   }
 
   const comboSeen = new WeakMap(); // drop-down → its options, read once
+  const comboEmpty = new WeakMap(); // drop-down → times it opened with no options
 
   // ---- Questions for ChatGPT ----
 
@@ -905,7 +926,11 @@
         const opened = await comboOpen(el);
         options = opened.map((o) => ({ text: norm(o.innerText), label: o.innerText.replace(/\s+/g, ' ').trim() })).filter((o) => o.text);
         comboClose(el);
-        comboSeen.set(el, options);
+        // No options yet: opened again on the next look (the page was busy), and after 3 tries taken
+        // for a search-as-you-type box.
+        const tries = (comboEmpty.get(el) ?? 0) + (options.length ? 0 : 1);
+        comboEmpty.set(el, tries);
+        if (options.length || tries >= 3) comboSeen.set(el, options);
         await wait(100);
       }
       const list = usable(options);
@@ -1220,7 +1245,13 @@
     const before = new Set([...allOptions(), ...suggestionEls()]);
     typeInto(el, query);
     let options = [];
-    for (let i = 0; i < 25 && !options.length; i += 1) {
+    // About 3 s for suggestions; up to about 8 s while the list says it is still looking them up
+    // (Greenhouse's city box asks a place-search service: "Loading...").
+    const loading = () =>
+      Array.from(document.querySelectorAll('[class*="loading" i], [class*="notice" i], [role=status]')).some(
+        (n) => visible(n) && /^(loading|searching)\b/i.test((n.innerText || '').trim()),
+      );
+    for (let i = 0; !options.length && (i < 25 || (i < 70 && loading())); i += 1) {
       await wait(120);
       options = [...comboOptionEls(el, before), ...suggestionEls().filter((o) => !before.has(o) && !el.contains(o))];
     }
@@ -1273,6 +1304,34 @@
   let filesAttachedAt = 0;
   const readingFiles = () => Date.now() - filesAttachedAt < READ_FILES_MS;
 
+  /**
+   * Files are attached only once the page has settled: a site gets its upload
+   * set-up in the background after loading (Greenhouse fetches its upload
+   * links), and a file given before that fails ("Cannot read properties of
+   * undefined (reading 'uploadFile')").
+   */
+  const SETTLE_MS = 3000;
+  // A page whose loading never quite ends (a slow tracker) counts as settled after 8 s.
+  const pageSettled = () => performance.now() > SETTLE_MS && (document.readyState === 'complete' || performance.now() > 8000);
+  /** The site's own message under a file box that the upload failed. */
+  const UPLOAD_ERROR =
+    /cannot read propert|is not a function|is undefined|upload(ing)? failed|failed to (upload|attach)|(could not|couldn't|unable to) (be )?(upload|attach)|error (uploading|attaching)/i;
+  const UPLOAD_TRIES = 8;
+  const RETRY_UPLOAD_MS = 4000;
+  const uploads = new Map(); // file box → { file, tries, at }
+  let uploadsFailed = 0;
+
+  /** The upload error shown in this file box's own field (not a neighbouring file box's). */
+  function uploadError(input) {
+    let node = input.parentElement;
+    for (let depth = 0; depth < 5 && node && node !== document.body; depth += 1) {
+      if (node.querySelectorAll('input[type=file]').length > 1) break;
+      if (UPLOAD_ERROR.test(node.innerText || '')) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
   function fill(data) {
     const a = atHome(data.applicant || {});
     view.company = data.company || view.company;
@@ -1284,6 +1343,14 @@
     // and fill name, phone, current company… from it. Nothing else is typed
     // until they have, so the form says what the Resume says.
     const fileInputs = Array.from(document.querySelectorAll('input[type=file]')).filter((el) => !el.disabled);
+    const toAttach = fileInputs.filter((el) => !attached.has(el) && !(el.files && el.files.length));
+    if (toAttach.length && (data.resume || data.coverLetter) && !pageSettled()) {
+      view.form = view.form || fields().length > 0;
+      view.note = 'Waiting for the page to finish loading before attaching the Resume…';
+      render();
+      return { filled: 0, files: 0, unfilledRequired: 0, signIn: false, waiting: true };
+    }
+    if (view.note.startsWith('Waiting for the page to finish loading')) view.note = '';
     let resumePlaced = false;
     for (const el of fileInputs) {
       if (attached.has(el) || (el.files && el.files.length)) {
@@ -1297,9 +1364,25 @@
       if (file) {
         attach(el, file);
         attached.add(el);
+        uploads.set(el, { file, tries: 1, at: Date.now() });
         files += 1;
         if (file === data.resume) resumePlaced = true;
       }
+    }
+    // The site said the upload failed (its upload set-up came late): given again every 4 s, for about 30 s.
+    // A retry does not hold up the other fields.
+    let retried = 0;
+    uploadsFailed = 0;
+    for (const [el, up] of uploads) {
+      if (!el.isConnected || Date.now() - up.at < RETRY_UPLOAD_MS || !uploadError(el)) continue;
+      if (up.tries >= UPLOAD_TRIES) {
+        uploadsFailed += 1;
+        continue;
+      }
+      attach(el, up.file);
+      up.tries += 1;
+      up.at = Date.now();
+      retried += 1;
     }
     if (files) filesAttachedAt = Date.now();
     if (readingFiles()) {
@@ -1465,7 +1548,10 @@
       view.form && view.unfilledRequired
         ? `<div style="color:#fbbf24;margin-top:4px">${view.unfilledRequired} required field(s) still empty.</div>`
         : '';
-    const note = view.note ? `<div style="margin-top:6px;color:#f8fafc">${esc(view.note)}</div>` : '';
+    const failedFiles = uploadsFailed
+      ? `<div style="color:#f87171;margin-top:4px">The site would not take ${uploadsFailed} file(s) after ${UPLOAD_TRIES} tries: click its Attach button and choose the file yourself.</div>`
+      : '';
+    const note = `${failedFiles}${view.note ? `<div style="margin-top:6px;color:#f8fafc">${esc(view.note)}</div>` : ''}`;
     const choices = view.choices.length
       ? `<div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${view.choices
           .map(
