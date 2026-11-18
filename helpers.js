@@ -119,6 +119,7 @@ export function questionsPrompt(data, questions, pageText) {
     '- OFAC / export control ("are you a citizen or resident of Cuba, Iran, North Korea, Russia, Syria, Sudan…"): "No".',
     '- Yes/no questions about skills or experience: answer truthfully from the Resume.',
     '- Tick boxes: "Yes" to confirm the information is true or to accept the privacy notice or terms needed to apply; "No" to newsletters, marketing and job alerts.',
+    '- Text messages (SMS) about the application ("Do you consent to receive text messages…?"): "Yes", in a tick box or a choice.',
     '',
     'Salary / compensation expectations: if the job post or the application page gives a pay range for this role, answer the middle of it (for $120,000 to $180,000, answer 150000); if it gives none, answer 150000. Write a plain number with no "$" or commas, unless the field asks for a range or text; for a choice, pick the option that contains that number.',
     '',

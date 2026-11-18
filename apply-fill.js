@@ -112,6 +112,32 @@
   }
 
   /** Everything that says what a field is for: its label, name, id, placeholder, nearby question text. */
+  /**
+   * What a file box is for, from its own words only: its label, and the
+   * title over its drop area ("Cover letter" above "Drop or select…"), not a
+   * neighbouring file box's ("Resume" next to it).
+   */
+  function fileTitle(el) {
+    const parts = [el.name, el.id, el.getAttribute('aria-label'), el.getAttribute('data-qa')];
+    if (el.id) parts.push(document.querySelector(`label[for="${CSS.escape(el.id)}"]`)?.innerText);
+    for (const id of (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)) parts.push(document.getElementById(id)?.innerText);
+    // The largest box around it holding no other file box, and still small (its field: title, drop area):
+    // not the whole form when it is the only file box.
+    let node = el;
+    for (
+      let parent = node.parentElement;
+      parent && parent !== document.body && parent.querySelectorAll('input[type=file]').length === 1 && (parent.innerText || '').length < 300;
+      parent = node.parentElement
+    ) {
+      node = parent;
+    }
+    parts.push((node.innerText || '').slice(0, 200));
+    // A title just before that box, outside it.
+    const prev = node.previousElementSibling;
+    if (prev && !prev.querySelector('input[type=file]')) parts.push((prev.innerText || '').slice(-120));
+    return norm(parts.filter(Boolean).join(' '));
+  }
+
   function describe(el) {
     const parts = [
       el.name,
@@ -328,6 +354,10 @@
    * word them differently); a secondary language is left empty.
    */
   function fixedAnswer(d) {
+    // Text messages (SMS) about the application: Yes, you agree to them.
+    if (/text messag|\bsms\b/.test(d) && /consent|agree|receive|opt[\s-]?in|updates/.test(d)) {
+      return ['Yes', 'Yes, I consent', 'I consent', 'I agree', 'Opt in'];
+    }
     if (/\b(secondary|second|other|additional) language/.test(d)) return undefined;
     if (/\b(primary|first|native|main) language\b|mother tongue/.test(d)) return ['English'];
     if (/\b(full|part)[\s-]?time student\b|\bare you (currently )?an? (current |enrolled )?student\b|\bcurrently (an? )?(student|enrolled)\b|\benrolled (as a student|in (an? )?(school|college|university|degree))/.test(d)) {
@@ -443,7 +473,8 @@
     add(/veteran/, veteranAnswers(a.veteranStatus));
     add(/disabilit/, disabilityAnswers(a.disabilityStatus));
     // A list of countries without the United States (a job abroad) has "Other"; its "please specify" box gets the country.
-    add(/country/, a.country ? [a.country, 'United States of America', 'USA', 'Other'] : []);
+    // "Place of Residence" is the country too, where its list is of countries.
+    add(/country|place of residence/, a.country ? [a.country, 'United States of America', 'USA', 'Other'] : []);
     add(/\bstate\b|province/, a.state ? [a.state] : []);
     return found.sort((x, y) => x[0] - y[0]).flatMap(([, answers]) => answers);
   }
@@ -837,6 +868,16 @@
       if (!question) continue;
       const required = isRequired(el, label);
       const asked = norm(question);
+      // "Place of Residence": United States, picked from what the box suggests (no ChatGPT).
+      if (el.tagName === 'INPUT' && COUNTRY_Q.test(asked)) {
+        if (countriesBusy.has(el)) continue;
+        const tries = searchTries.get(el) ?? 0;
+        if (tries < 2) {
+          searchTries.set(el, tries + 1);
+          if (await oneAtATime(() => fillCountry(el))) settled += 1;
+        }
+        continue;
+      }
       if (el.tagName !== 'TEXTAREA' && !required && !SALARY.test(asked)) continue;
       if (/cover[\s_-]*letter/.test(asked)) continue;
       // "If yes to the previous question(s)… If no, list N/A": the earlier ones (sponsorship, a visa, a
@@ -964,9 +1005,23 @@
         await wait(100);
       }
       const list = usable(options);
-      if (!list.length) continue; // search-as-you-type (a city): left to the person
       const label = labelOf(el);
       const question = clean(label);
+      if (!list.length) {
+        // Search-as-you-type: nothing to choose from until something is typed. "Place of Residence" gets
+        // United States typed and picked; any other one is answered by ChatGPT, typed and picked the same way.
+        if (!comboSeen.has(el) || !question) continue; // not sure yet that it only suggests as you type
+        if (COUNTRY_Q.test(norm(question))) {
+          const tries = searchTries.get(el) ?? 0;
+          if (tries < 2) {
+            searchTries.set(el, tries + 1);
+            if (await oneAtATime(() => fillCountry(el))) settled += 1;
+          }
+          continue;
+        }
+        register(el, { kind: 'text', via: 'search', el, question, required: isRequired(el, label) }, found);
+        continue;
+      }
       const local = choose(norm(question), list, a);
       if (local) {
         if (await oneAtATime(() => comboChoose(el, local.label))) settled += 1;
@@ -982,6 +1037,15 @@
   }
 
   async function put(entry, values) {
+    if (entry.via === 'search') {
+      // Typed, and the suggestion that matches ChatGPT's answer picked.
+      const el = entry.el;
+      if (!el.isConnected || comboValue(el)) return false;
+      const answerText = values[0];
+      return oneAtATime(() =>
+        searchPick(el, [answerText], (options) => pick(options.map((o) => ({ el: o, text: norm(o.innerText) })), answerText)?.el ?? null),
+      );
+    }
     if (entry.kind === 'text') {
       const el = entry.el;
       if (!el.isConnected || String(el.value || '').trim()) return false;
@@ -1323,6 +1387,53 @@
     mark(el.closest('[class*="control"], [class*="Control"]') || el);
   }
 
+  /** Asks which country you live in ("Place of Residence", "Country of residence", a box named just "Country"). */
+  const COUNTRY_Q =
+    /place of residence|country of residence|residence country|(current|home) country|country (where |that )?you (currently )?(live|reside)|which country do you (currently )?(live|reside)|^country\s*\*?$/;
+  const US_NAME = /^(united states( of america)?|usa|us|u\.?s\.?a?\.?)(\s*\(.*\))?$/;
+  /** The United States among the suggestions ("United States", "United States of America", "🇺🇸 USA"), not its islands. */
+  const usOption = (options) => {
+    const text = (o) => norm(o.innerText).replace(/^[^a-z]+/, '');
+    return options.find((o) => US_NAME.test(text(o))) || options.find((o) => /^united states\b/.test(text(o)) && !/minor outlying|virgin/.test(text(o)));
+  };
+
+  /**
+   * A box that suggests as you type: each query is typed, and the suggestion
+   * `chooseOne(options)` names is clicked, as a person picks it. False when none fits.
+   */
+  async function searchPick(el, queries, chooseOne) {
+    const box = el.tagName === 'INPUT' ? el : el.querySelector('input');
+    if (!box) return false;
+    for (const query of queries) {
+      const options = await typeAndList(box, query);
+      const option = options.length ? chooseOne(options) : null;
+      if (option) {
+        choosePlace(box, option);
+        await wait(250);
+        return true;
+      }
+      // Cleared, so nothing half-typed is left in the box.
+      typeInto(box, '');
+      key(box, 'Escape', 27);
+      await wait(200);
+    }
+    return false;
+  }
+  const searchTries = new WeakMap(); // type-to-search box → times a country was typed in it
+  const countriesBusy = new WeakSet(); // country boxes being typed in now
+
+  /** The country you live in, typed and its suggestion picked; a box that suggests nothing gets it typed. */
+  async function fillCountry(el) {
+    if (el.tagName === 'INPUT' && !isCombo(el) && String(el.value || '').trim()) return true; // filled meanwhile
+    if (isCombo(el) && comboValue(el)) return true;
+    if (await searchPick(el, ['United States'], usOption)) return true;
+    if (el.tagName === 'INPUT' && !isCombo(el) && !String(el.value || '').trim()) {
+      setValue(el, 'United States');
+      return true;
+    }
+    return false;
+  }
+
   /**
    * A location box: Millbrae typed and its suggestion picked. A list with no
    * Millbrae in it (a fixed list of metro areas) gets the closest there is:
@@ -1414,10 +1525,10 @@
     let resumePlaced = false;
     for (const el of fileInputs) {
       if (attached.has(el) || (el.files && el.files.length)) {
-        resumePlaced ||= !/cover/.test(describe(el));
+        resumePlaced ||= !/cover/.test(fileTitle(el));
         continue;
       }
-      const d = describe(el);
+      const d = fileTitle(el);
       let file = null;
       if (/cover/.test(d)) file = data.coverLetter;
       else if (/resume|\bcv\b|curriculum/.test(d) || !resumePlaced) file = data.resume;
@@ -1487,7 +1598,20 @@
     // Text fields and text areas.
     for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=email], input[type=tel], input[type=url], textarea')) {
       if (!visible(el) || el.readOnly || isCombo(el) || isSearch(el) || inChrome(el) || String(el.value || '').trim()) continue;
-      if (locationsDone.has(el) || datesDone.has(el)) continue; // being filled by fillLocation / fillStartDate
+      if (locationsDone.has(el) || datesDone.has(el) || countriesBusy.has(el)) continue; // being filled by fillLocation / fillStartDate / fillCountry
+      // "Country of residence": United States typed and its suggestion picked (a typed name alone is often not a choice).
+      if (el.tagName === 'INPUT' && COUNTRY_Q.test(norm(clean(labelOf(el)) || ''))) {
+        const tries = searchTries.get(el) ?? 0;
+        if (tries < 2) {
+          searchTries.set(el, tries + 1);
+          countriesBusy.add(el);
+          void oneAtATime(() => fillCountry(el))
+            .catch(() => undefined)
+            .then(() => countriesBusy.delete(el));
+          filled += 1;
+        }
+        continue;
+      }
       const value = textFor(describe(el), el, a, data);
       if (value) {
         setValue(el, value);
