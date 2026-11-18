@@ -20,7 +20,7 @@
  *   window.__romvaApply.status(s)             → the Romva / ChatGPT status rows in the banner
  *   window.__romvaApply.takePick()             → the banner button clicked, once
  *   window.__romvaApply.halt(on)               → stopped: fill / questions / answer do nothing, queued pickers are dropped
- *   window.__romvaApply.uploadFiles(data)      → Alt+D: the Resume / cover letter put in the file boxes now; where there is
+ *   window.__romvaApply.uploadFiles(data)      → Alt+R: the Resume / cover letter put in the file boxes now; where there is
  *                                                none, the "My Computer" button marked: { resume, coverLetter, buttons }
  *
  * Only empty fields are filled, so calling fill() again as the page renders
@@ -681,7 +681,7 @@
 
   const attached = new WeakSet();
 
-  // ---- Alt+D: the Resume and cover letter put in now, on any page (a sign-in page too) ----
+  // ---- Alt+R: the Resume and cover letter put in now, on any page (a sign-in page too) ----
 
   /** A button that opens the file picker: "My Computer", "Upload", "Browse", "Choose file"… (not Google Drive, Dropbox…). */
   const UPLOAD_BUTTON =

@@ -670,7 +670,7 @@ async function stopJob(job) {
 }
 
 // ---------------------------------------------------------------------------
-// Alt+D (upload the files here) and Alt+A (answer the question you are in)
+// Alt+R (upload the files here) and Alt+A (answer the question you are in)
 
 const NO_JOB = `Romva does not know which job this page is for. Press ${KEY} here first (or open the job with its Apply button), then try again.`;
 
@@ -772,7 +772,7 @@ function pressUploadButton(kind, file) {
   });
 }
 
-/** Alt+D: this application's Resume and cover letter put in this page's upload boxes, now. */
+/** Alt+R: this application's Resume and cover letter put in this page's upload boxes, now. */
 async function onUploadKey(tab) {
   await loaded;
   if (!tab?.id || !/^https?:/i.test(tab.url || '') || NOT_A_FORM.test(tab.url)) return;
@@ -820,7 +820,7 @@ async function onUploadKey(tab) {
     ? `Attached the ${put.join(' and ')}.${missed.length ? ` No place for the ${missed.join(' or ')} on this page.` : ''}`
     : 'Romva found no place to upload the Resume on this page (no file box and no "My Computer" / "Upload" button). Click into the page where it goes, or attach it yourself.';
   await notice(tab.id, text);
-  await note(`Alt+D — ${job.company}: ${text}`, put.length ? 'ok' : 'warn');
+  await note(`Alt+R — ${job.company}: ${text}`, put.length ? 'ok' : 'warn');
 }
 
 /** Alt+A questions sent to ChatGPT: requestId → { tabId, frameId, id, question, windowId, at }. Kept across worker restarts. */

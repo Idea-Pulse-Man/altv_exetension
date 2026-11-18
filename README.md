@@ -20,9 +20,9 @@ and the Resume extension (`resume_extension`) only make Resumes.
    says *not set* (another extension already uses Alt+V), set it at
    `chrome://extensions/shortcuts` → *Romva Apply* → *Fill in the application
    form on this tab*. The other keys are set there too: **Alt+S** (*Stop
-   filling this tab (or start again)*), **Alt+D** (*Upload the Resume and
+   filling this tab (or start again)*), **Alt+R** (*Upload the Resume and
    cover letter on this tab*) and **Alt+A** (*Answer the question you are
-   in*). If Alt+D moves to the address bar instead, set it there.
+   in*). If a key does nothing (another extension already uses it), set it there.
 
 ## Use
 
@@ -162,10 +162,10 @@ the questions.
   say) to fill it again.
 - **Fill this tab** in the popup does the same as the key.
 
-### 4. Alt+D: upload the Resume and cover letter here
+### 4. Alt+R: upload the Resume and cover letter here
 
 When Romva did not attach the files (a page that also asks you to create a
-login, a step that shows its upload later), press **Alt+D** on that page:
+login, a step that shows its upload later), press **Alt+R** on that page:
 
 - Every upload box on the page gets its file now: the Resume where the page
   says resume, the cover letter where it says cover letter. Also on a page
@@ -189,7 +189,7 @@ tick boxes) and press **Alt+A**:
 - It works on any page, also one Romva left alone (a sign-in page) or one you
   stopped.
 
-Alt+D and Alt+A need to know the job: a tab opened with the Apply button, or
+Alt+R and Alt+A need to know the job: a tab opened with the Apply button, or
 one where you pressed Alt+V, is known; otherwise press Alt+V first.
 
 ### After you submit
