@@ -72,6 +72,8 @@
   ];
   /** A referrer's name or email: never filled in. */
   const REFERRER = /referr(er|ed by|al name)|who referred|referring (employee|person)|name of (the )?(person|employee) who|what is (their|his|her) (full )?name|\btheir (full )?name\b/;
+  /** A city or postal code that is not where the applicant lives (a school's, an employer's, a birthplace). */
+  const HOME_BOX = /school|universit|college|employer|company|birth|office|work location|job location|relocat|prefer|willing/;
   /** "Preferred Name", "Nickname": the first name (not the email its help text may mention). */
   const PREFERRED_NAME = /(preferred|chosen) (first )?name|nick ?name/;
   /** Salary questions: ChatGPT answers them (the middle of the posted range, else 150000). */
@@ -292,11 +294,24 @@
             ? 'phone'
             : CURRENT_COMPANY_Q.test(own) && !/previous|former|past\b|last\b/.test(own)
               ? 'company'
-              : null;
+              : HOME_BOX.test(own) || isLocation(el)
+                ? null
+                : /\bcity\b/.test(own) && !/state|country/.test(own)
+                  ? 'city'
+                  : /zip|postal/.test(own)
+                    ? 'zip'
+                    : null;
       if (!kind) continue;
       contactChecked.add(el);
       // The current company too: a site that read another company off the Resume gets Airbnb.
-      const wanted = kind === 'email' ? a.email : kind === 'company' ? a.currentCompany : phoneFor(el, a.phone);
+      // City and postal code: a site that read them off the Resume wrongly ("Francisco") gets Millbrae.
+      const wanted = {
+        email: a.email,
+        company: a.currentCompany,
+        city: a.city,
+        zip: a.zipCode,
+        phone: kind === 'phone' && phoneFor(el, a.phone),
+      }[kind];
       if (!wanted || sameContact(kind, current, wanted)) continue;
       setValue(el, wanted);
       replaced += 1;
