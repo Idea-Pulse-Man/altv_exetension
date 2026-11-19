@@ -84,6 +84,9 @@ export function questionsPrompt(data, questions, pageText) {
     // Fixed, as apply-fill.js fills it: every location question gets Millbrae.
     'lives in Millbrae, California, United States (current location; for a list without Millbrae, the San Francisco Bay Area)',
     a.phone && `phone: ${a.phone}`,
+    // Fixed, as apply-fill.js fills them.
+    'GitHub: https://github.com/jonathan0724',
+    'portfolio / personal website: https://jonathan.dev',
     a.noticePeriod && `notice period: ${a.noticePeriod}`,
     // Fixed, as apply-fill.js fills them.
     'gender: Man (Male)',

@@ -47,7 +47,9 @@ the application form shows:
   it, so the form matches the Resume. Only the fields still empty are filled
   after that.
 
-- **From the Profile:** name, email, phone, LinkedIn/GitHub/website,
+- **From the Profile:** name, email, phone, LinkedIn, GitHub and website
+  (GitHub is always https://github.com/jonathan0724 and the portfolio /
+  personal website https://jonathan.dev),
   location and address, current company and title, the cover letter box,
   work authorisation, sponsorship, relocation, and the voluntary EEO
   questions, wherever the site left them empty. Current company and title

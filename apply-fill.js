@@ -1818,10 +1818,13 @@
   const EEO = { gender: 'Male', ethnicity: 'Asian', disabilityStatus: 'No, I do not have a disability', veteranStatus: 'I am not a veteran' };
   /** The applicant's current company, fixed whatever the Resume or Profile lists first. */
   const CURRENT_COMPANY = 'Airbnb';
+  /** The applicant's GitHub and portfolio site, fixed whatever the Profile says. */
+  const LINKS = { github: 'https://github.com/jonathan0724', website: 'https://jonathan.dev' };
   const atHome = (a) => ({
     ...a,
     ...HOME,
     ...EEO,
+    ...LINKS,
     currentCompany: CURRENT_COMPANY,
     location: `${HOME.city}, ${HOME.state}, ${HOME.country}`,
   });
