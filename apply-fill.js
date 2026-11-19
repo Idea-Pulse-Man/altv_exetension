@@ -2367,6 +2367,16 @@
     });
   }
 
+  /** How many jobs the picker shows before anything is searched. */
+  const PICKS_SHOWN = 3;
+
+  function pickButton(c) {
+    const tag = c.tag
+      ? ` <span style="float:right;margin-left:6px;font-size:11px;color:${/^draft$/i.test(c.tag) ? '#fbbf24' : /^applied$/i.test(c.tag) ? '#60a5fa' : /failed|expired|closed|withdrawn|rejected/i.test(c.tag) ? '#94a3b8' : '#34d399'};border:1px solid currentColor;border-radius:999px;padding:0 6px">${esc(c.tag)}</span>`
+      : '';
+    return `<button data-pick="${esc(c.value)}" style="font:inherit;text-align:left;cursor:pointer;background:#1e293b;color:#e5e7eb;border:1px solid #334155;border-radius:6px;padding:6px 8px">${esc(c.label)}${tag}</button>`;
+  }
+
   function render() {
     if (!view.form && !view.note && !view.status) return; // nothing to say (a sign-in page, a page still loading)
     let host = document.getElementById('romva-apply-banner');
@@ -2406,16 +2416,7 @@
           <span style="color:#94a3b8">⌕</span>
           <input data-search type="search" placeholder="Search company, role or status…" autocomplete="off" spellcheck="false" style="flex:1;min-width:0;font:inherit;background:transparent;color:#e5e7eb;border:0;outline:none;padding:2px 0">
         </div>
-        <div data-picklist style="margin-top:6px;display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;padding-right:2px">${view.choices
-          .map(
-            (c) =>
-              `<button data-pick="${esc(c.value)}" data-text="${esc(`${c.label} ${c.tag || ''}`.toLowerCase())}" style="font:inherit;text-align:left;cursor:pointer;background:#1e293b;color:#e5e7eb;border:1px solid #334155;border-radius:6px;padding:6px 8px">${esc(c.label)}${
-                c.tag
-                  ? ` <span style="float:right;margin-left:6px;font-size:11px;color:${/^draft$/i.test(c.tag) ? '#fbbf24' : /^applied$/i.test(c.tag) ? '#60a5fa' : /failed|expired|closed|withdrawn|rejected/i.test(c.tag) ? '#94a3b8' : '#34d399'};border:1px solid currentColor;border-radius:999px;padding:0 6px">${esc(c.tag)}</span>`
-                  : ''
-              }</button>`,
-          )
-          .join('')}</div>
+        <div data-picklist style="margin-top:6px;display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;padding-right:2px"></div>
         <div data-nomatch style="display:none;margin-top:6px;color:#94a3b8">No job matches.</div>
         <div data-count style="margin-top:4px;font-size:11px;color:#64748b"></div>`
       : '';
@@ -2430,30 +2431,37 @@
       <div title="Drag to move · double-click to put it back" style="cursor:grab;user-select:none;font:13px/1.45 system-ui,Segoe UI,sans-serif;background:#0f172a;color:#e5e7eb;border:1px solid ${st.border};border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35)">
         ${st.pill}<span style="color:#64748b;margin-right:6px;letter-spacing:-2px">⋮⋮</span><strong style="color:#34d399">Romva</strong> ${summary}${left}${st.rows}${note}${choices}${help}
       </div>`;
-    for (const button of host.shadowRoot.querySelectorAll('[data-pick]')) {
-      button.addEventListener('click', () => {
-        picked = button.dataset.pick;
-        view.choices = [];
-        view.note = 'Got it. Filling this in…';
-        view.query = '';
-        render();
-      });
-    }
     const search = host.shadowRoot.querySelector('[data-search]');
     if (search) {
+      // No search: the best 3 only (the extension sends the likely matches first). A search: every
+      // match. Only the buttons shown are drawn, so a long list stays fast.
       const filter = () => {
         const words = norm(view.query || '').split(' ').filter(Boolean);
-        let shown = 0;
-        for (const button of host.shadowRoot.querySelectorAll('[data-pick]')) {
-          const text = norm(button.dataset.text || '');
-          const hit = words.every((w) => text.includes(w));
-          button.style.display = hit ? '' : 'none';
-          if (hit) shown += 1;
+        const hits = words.length
+          ? view.choices.filter((c) => {
+              const text = norm(`${c.label} ${c.tag || ''}`);
+              return words.every((w) => text.includes(w));
+            })
+          : view.choices.slice(0, PICKS_SHOWN);
+        const list = host.shadowRoot.querySelector('[data-picklist]');
+        list.innerHTML = hits.map(pickButton).join('');
+        list.scrollTop = 0;
+        for (const button of list.querySelectorAll('[data-pick]')) {
+          button.addEventListener('click', () => {
+            picked = button.dataset.pick;
+            view.choices = [];
+            view.note = 'Got it. Filling this in…';
+            view.query = '';
+            render();
+          });
         }
         const none = host.shadowRoot.querySelector('[data-nomatch]');
-        if (none) none.style.display = shown ? 'none' : '';
+        if (none) none.style.display = hits.length ? 'none' : '';
         const counter = host.shadowRoot.querySelector('[data-count]');
-        if (counter) counter.textContent = `${shown} of ${view.choices.length} application(s)`;
+        if (counter)
+          counter.textContent = words.length
+            ? `${hits.length} of ${view.choices.length} application(s)`
+            : `Best ${hits.length} of ${view.choices.length} application(s) · search to see the rest`;
       };
       search.value = view.query || '';
       filter();

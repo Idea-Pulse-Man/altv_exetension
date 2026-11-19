@@ -107,6 +107,7 @@ export function questionsPrompt(data, questions, pageText) {
     '- Simple and plain, like a real person typing it quickly: first person, short sentences, everyday words.',
     '- Specific: name real things from the Resume (projects, tools, results) and from the job post. No buzzwords or filler ("passionate", "thrilled", "leverage", "excited to", "synergy"), no em dashes, no markdown, no headings.',
     '- A text box gets 2 to 4 sentences; when the question asks for bullet points, 2 to 4 short lines each starting with "- ". A one-line field gets a few words or a number.',
+    '- No links or contact details inside a written answer: never put the GitHub link, the portfolio / website link, LinkedIn, email or phone in a text answer ("Additional information", "Cover letter", "Why this company", any free-text box), and never write "You can find my work at…". Give a link only when the question itself asks for that link (a "GitHub", "Portfolio", "Website" or "Link / URL" field), and then answer with the link alone.',
     '',
     'Choices:',
     '- Answer with the exact text of an option, copied from its list; for "pick every option that applies", a JSON list of option texts.',

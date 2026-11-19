@@ -1006,6 +1006,40 @@ async function applyOne(bidId, fromTab) {
 
 const busyTabs = new Set();
 
+/** How long the list of every application is reused before it is loaded again. */
+const EVERY_JOB_TTL = 5 * 60_000;
+let everyJobCache = null; // { at, promise }
+
+/**
+ * Every application on romva.space, any status, newest first: the picker's search list. Kept for a
+ * few minutes, so pressing the key again (or on another tab) does not load hundreds of rows again.
+ */
+function everyApplication() {
+  if (everyJobCache && Date.now() - everyJobCache.at < EVERY_JOB_TTL) return everyJobCache.promise;
+  const promise = (async () => {
+    try {
+      return (await api('/api/auto-make/apply/all?limit=1000'))?.jobs ?? [];
+    } catch {
+      // a romva.space without /apply/all yet: its plain Applications list, same Profile scope
+      const bids = await api('/api/bids');
+      return (Array.isArray(bids) ? bids : bids?.items ?? []).map((b) => ({
+        bidId: b.id,
+        number: b.number,
+        company: b.company,
+        role: b.role,
+        jobUrl: b.jobUrl ?? '',
+        status: b.status,
+        createdAt: b.bidDate,
+      }));
+    }
+  })();
+  everyJobCache = { at: Date.now(), promise };
+  promise.catch(() => {
+    if (everyJobCache?.promise === promise) everyJobCache = null; // a failure is not kept
+  });
+  return promise;
+}
+
 /** The key, pressed in `tab`: fill it for its job, or ask which job it is. */
 async function onHotkey(tab) {
   await loaded;
@@ -1028,6 +1062,9 @@ async function onHotkey(tab) {
 
     // A tab Romva did not open: read the page and find its job by company (and role) among the
     // waiting jobs, the open ones and the ones ready on romva.space.
+    // Every application, for the picker: loaded meanwhile (or kept from a few minutes ago).
+    const everyJobLoading = everyApplication();
+    everyJobLoading.catch(() => undefined); // awaited below; never an unhandled rejection
     await notice(tab.id, 'Reading this page to find its job…');
     const info = await within(
       chrome.scripting.executeScript({
@@ -1056,23 +1093,9 @@ async function onHotkey(tab) {
     const all = new Map(candidates);
     let everyJob = null;
     try {
-      everyJob = (await api('/api/auto-make/apply/all?limit=1000'))?.jobs ?? null;
-    } catch {
-      // a romva.space without /apply/all yet: its plain Applications list, same Profile scope
-      try {
-        const bids = await api('/api/bids');
-        everyJob = (Array.isArray(bids) ? bids : bids?.items ?? []).map((b) => ({
-          bidId: b.id,
-          number: b.number,
-          company: b.company,
-          role: b.role,
-          jobUrl: b.jobUrl ?? '',
-          status: b.status,
-          createdAt: b.bidDate,
-        }));
-      } catch (error) {
-        await note(`Could not load every application from romva.space (${error.message}): only the ready ones are offered.`, 'warn');
-      }
+      everyJob = await everyJobLoading;
+    } catch (error) {
+      await note(`Could not load every application from romva.space (${error.message}): only the ready ones are offered.`, 'warn');
     }
     for (const r of everyJob ?? []) {
       const known = all.get(r.bidId);
