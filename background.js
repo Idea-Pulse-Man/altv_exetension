@@ -92,7 +92,8 @@ async function note(text, kind = 'info') {
 }
 
 // ---------------------------------------------------------------------------
-// romva.space API, with this browser's romva.space sign-in (its cookies)
+// romva.space API, with the Romva token pasted in the popup (no sign-in): it acts
+// as one Profile, made by the Super Admin on romva.space → Tokens.
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -101,14 +102,20 @@ class ApiError extends Error {
   }
 }
 
+const NO_TOKEN = 'No Romva token: open the extension (its icon) and paste the token for your Profile.';
+
 async function rawCall(path, { method = 'GET', body } = {}) {
-  const { apiUrl } = await settings();
+  const { apiUrl, token } = await settings();
+  if (!token) throw new ApiError(401, NO_TOKEN);
   let response;
   try {
     response = await fetch(`${apiUrl.replace(/\/+$/, '')}${path}`, {
       method,
-      credentials: 'include',
-      headers: body !== undefined ? { 'content-type': 'application/json' } : {},
+      credentials: 'omit', // the token alone: whoever is signed in to romva.space in this Chrome does not matter
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch (error) {
@@ -124,22 +131,16 @@ async function rawCall(path, { method = 'GET', body } = {}) {
   if (!response.ok) {
     const message =
       response.status === 401
-        ? 'Not signed in to romva.space in this Chrome. Sign in there first.'
+        ? `The Romva token was refused (${data?.error?.message || 'revoked?'}). Paste a new one in the extension.`
         : data?.error?.message || `${response.status} ${response.statusText}`;
     throw new ApiError(response.status, message);
   }
   return data;
 }
 
-/** A call as the signed-in person; an expired session is refreshed once, as the site itself does. */
-async function api(path, options) {
-  try {
-    return await rawCall(path, options);
-  } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 401) throw error;
-    await rawCall('/api/auth/refresh', { method: 'POST', body: {} }).catch(() => undefined);
-    return rawCall(path, options);
-  }
+/** A call as the token's Profile. A token never expires, so there is nothing to refresh. */
+function api(path, options) {
+  return rawCall(path, options);
 }
 
 // ---------------------------------------------------------------------------
@@ -986,6 +987,7 @@ async function applyOne(bidId, fromTab) {
   } catch (error) {
     return { ok: false, error: error.message };
   }
+  if (!data.jobUrl) return { ok: false, error: 'This application has no job link.' };
   const tab = await chrome.tabs.create({
     url: data.jobUrl,
     active: true,
@@ -1048,8 +1050,27 @@ async function onHotkey(tab) {
     const matches = matchPage([...candidates.values()], tab.url, info);
     if (matches.length === 1) return await start(matches[0], tab);
 
-    // Not sure: ask, and touch nothing until a job is chosen.
-    const list = (matches.length ? matches : [...candidates.values()]).sort((x, y) => (y.at ?? 0) - (x.at ?? 0)).slice(0, 8);
+    // Not sure: ask, and touch nothing until a job is chosen. Every application on romva.space is
+    // offered, whatever its status (Draft, Applied, Interview…), so the banner's search finds any
+    // company: the likely ones first, then the waiting and open ones, then the rest, newest first.
+    const all = new Map(candidates);
+    try {
+      const every = await api('/api/auto-make/apply/all?limit=1000');
+      for (const r of every?.jobs ?? []) {
+        const known = all.get(r.bidId);
+        all.set(r.bidId, known ? { ...known, status: r.status } : { ...r, at: Date.parse(r.createdAt) || 0 });
+      }
+    } catch {
+      // the ready and open ones are still offered
+    }
+    const likely = matchPage([...all.values()], tab.url, info);
+    const first = new Set([...likely, ...matches].map((j) => j.bidId));
+    const newest = (x, y) => (y.at ?? 0) - (x.at ?? 0);
+    const list = [
+      ...[...all.values()].filter((j) => first.has(j.bidId)).sort(newest),
+      ...[...candidates.values()].filter((j) => !first.has(j.bidId)).sort(newest),
+      ...[...all.values()].filter((j) => !first.has(j.bidId) && !candidates.has(j.bidId)).sort(newest),
+    ];
     if (!list.length) {
       await notice(tab.id, 'Romva found no job on romva.space for this page (a Draft with its Resume and cover letter made), so it left the page alone.');
       return;
@@ -1059,7 +1080,7 @@ async function onHotkey(tab) {
     await notice(
       tab.id,
       'Which job is this form for? Nothing has been touched; Romva fills it in once you choose.',
-      list.map((j) => ({ value: j.bidId, label: `${j.company} — ${j.role}` })),
+      list.map((j) => ({ value: j.bidId, label: `${j.company} — ${j.role}`, tag: j.status || '' })),
     );
     await watchPick(tab.id);
   } catch (error) {

@@ -12,8 +12,12 @@ and the Resume extension (`resume_extension`) only make Resumes.
 
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
 2. Click **Load unpacked** and choose this `altv` folder.
-3. Sign in to **romva.space** and to **chatgpt.com** in this Chrome. The
-   popup shows both; **Sign in to ChatGPT** there opens the ChatGPT login.
+3. Click the extension's icon and paste the **Romva token** for your Profile
+   (the Super Admin makes it on romva.space → **Tokens**; it is shown once).
+   No romva.space sign-in is needed: the extension acts as that Profile only,
+   whoever is signed in to romva.space in this Chrome. The popup's *Profile*
+   line shows whose token it is. Sign in to **chatgpt.com** in this Chrome too;
+   **Sign in to ChatGPT** in the popup opens the ChatGPT login.
 4. Refresh any romva.space tab that was already open, so the Apply button can
    reach the extension.
 5. Check the key: click the extension's icon. The header shows **Alt+V**. If it

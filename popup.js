@@ -12,15 +12,18 @@ async function saveSettings(patch) {
   await chrome.storage.local.set({ settings: { ...(await settings()), ...patch } });
 }
 
-async function call(path, retried = false) {
-  const { apiUrl } = await settings();
-  const base = apiUrl.replace(/\/+$/, '');
-  const response = await fetch(`${base}${path}`, { credentials: 'include' });
-  if (response.status === 401 && !retried) {
-    await fetch(`${base}/api/auth/refresh`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: '{}' });
-    return call(path, true);
+/** A call with the Romva token (no sign-in, no cookies). */
+async function call(path) {
+  const { apiUrl, token } = await settings();
+  if (!token) throw Object.assign(new Error('no token'), { status: 0, noToken: true });
+  const response = await fetch(`${apiUrl.replace(/\/+$/, '')}${path}`, {
+    credentials: 'omit',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw Object.assign(new Error(data?.error?.message || `${response.status}`), { status: response.status });
   }
-  if (!response.ok) throw Object.assign(new Error(`${response.status}`), { status: response.status });
   return response.json();
 }
 
@@ -102,6 +105,7 @@ async function focusTab(tabId) {
 async function render() {
   const current = await settings();
   $('apiUrl').value = current.apiUrl;
+  $('token').value = current.token ?? '';
 
   const [command] = (await chrome.commands.getAll()).filter((c) => c.name === 'fill-form');
   $('shortcut').textContent = command?.shortcut || 'not set';
@@ -154,11 +158,18 @@ async function render() {
 
   try {
     const me = await call('/api/auth/me');
-    $('account').textContent = me?.user?.email ?? me?.email ?? 'signed in';
+    const profile = me?.token?.profile?.name;
+    $('account').textContent = profile ? `${profile}${me.token.label ? ` · ${me.token.label}` : ''}` : 'token works';
     $('account').className = 'ok';
+    $('tokenHelp').hidden = true;
   } catch (error) {
-    $('account').textContent = error.status === 401 ? 'Not signed in: open romva.space and sign in' : 'Cannot reach romva.space';
+    $('account').textContent = error.noToken
+      ? 'No token: paste it below'
+      : error.status === 401
+        ? 'Token refused: revoked? Paste a new one'
+        : 'Cannot reach romva.space';
     $('account').className = 'err';
+    $('tokenHelp').hidden = false;
   }
 }
 
@@ -172,6 +183,10 @@ $('chatgptSignIn').addEventListener('click', async () => {
   window.close();
 });
 $('openShortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+$('token').addEventListener('change', async (event) => {
+  await saveSettings({ token: event.target.value.trim() });
+  await render();
+});
 $('apiUrl').addEventListener('change', async (event) => {
   await saveSettings({ apiUrl: event.target.value.trim() || DEFAULTS.apiUrl });
   await render();

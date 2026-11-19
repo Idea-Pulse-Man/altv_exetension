@@ -2402,17 +2402,29 @@
       : '';
     const note = `${failedFiles}${view.note ? `<div style="margin-top:6px;color:#f8fafc">${esc(view.note)}</div>` : ''}`;
     const choices = view.choices.length
-      ? `<div style="margin-top:8px;display:flex;flex-direction:column;gap:6px">${view.choices
+      ? `<div style="margin-top:8px;display:flex;gap:6px;align-items:center;background:#1e293b;border:1px solid #334155;border-radius:6px;padding:4px 8px">
+          <span style="color:#94a3b8">⌕</span>
+          <input data-search type="search" placeholder="Search company, role or status…" autocomplete="off" spellcheck="false" style="flex:1;min-width:0;font:inherit;background:transparent;color:#e5e7eb;border:0;outline:none;padding:2px 0">
+        </div>
+        <div data-picklist style="margin-top:6px;display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto;padding-right:2px">${view.choices
           .map(
             (c) =>
-              `<button data-pick="${esc(c.value)}" style="font:inherit;text-align:left;cursor:pointer;background:#1e293b;color:#e5e7eb;border:1px solid #334155;border-radius:6px;padding:6px 8px">${esc(c.label)}</button>`,
+              `<button data-pick="${esc(c.value)}" data-text="${esc(`${c.label} ${c.tag || ''}`.toLowerCase())}" style="font:inherit;text-align:left;cursor:pointer;background:#1e293b;color:#e5e7eb;border:1px solid #334155;border-radius:6px;padding:6px 8px">${esc(c.label)}${
+                c.tag
+                  ? ` <span style="float:right;margin-left:6px;font-size:11px;color:${/^draft$/i.test(c.tag) ? '#fbbf24' : /^applied$/i.test(c.tag) ? '#60a5fa' : /failed|expired|closed|withdrawn|rejected/i.test(c.tag) ? '#94a3b8' : '#34d399'};border:1px solid currentColor;border-radius:999px;padding:0 6px">${esc(c.tag)}</span>`
+                  : ''
+              }</button>`,
           )
-          .join('')}</div>`
+          .join('')}</div>
+        <div data-nomatch style="display:none;margin-top:6px;color:#94a3b8">No job matches.</div>
+        <div data-count style="margin-top:4px;font-size:11px;color:#64748b"></div>`
       : '';
     const help = view.form
       ? '<div style="margin-top:4px;color:#94a3b8">Check everything, answer the rest, then click Submit yourself. This tab closes after the application is sent.</div>'
       : '';
     const st = statusHtml();
+    const oldSearch = host.shadowRoot.querySelector('[data-search]');
+    const searching = !!oldSearch && host.shadowRoot.activeElement === oldSearch;
     host.shadowRoot.innerHTML = `
       <style>@keyframes romva-spin{to{transform:rotate(360deg)}}</style>
       <div title="Drag to move · double-click to put it back" style="cursor:grab;user-select:none;font:13px/1.45 system-ui,Segoe UI,sans-serif;background:#0f172a;color:#e5e7eb;border:1px solid ${st.border};border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35)">
@@ -2423,8 +2435,54 @@
         picked = button.dataset.pick;
         view.choices = [];
         view.note = 'Got it. Filling this in…';
+        view.query = '';
         render();
       });
+    }
+    const search = host.shadowRoot.querySelector('[data-search]');
+    if (search) {
+      const filter = () => {
+        const words = norm(view.query || '').split(' ').filter(Boolean);
+        let shown = 0;
+        for (const button of host.shadowRoot.querySelectorAll('[data-pick]')) {
+          const text = norm(button.dataset.text || '');
+          const hit = words.every((w) => text.includes(w));
+          button.style.display = hit ? '' : 'none';
+          if (hit) shown += 1;
+        }
+        const none = host.shadowRoot.querySelector('[data-nomatch]');
+        if (none) none.style.display = shown ? 'none' : '';
+        const counter = host.shadowRoot.querySelector('[data-count]');
+        if (counter) counter.textContent = `${shown} of ${view.choices.length} application(s)`;
+      };
+      search.value = view.query || '';
+      filter();
+      search.addEventListener('input', () => {
+        view.query = search.value;
+        filter();
+      });
+      // Keys typed here are the banner's: the page's own shortcuts never see them.
+      for (const type of ['keydown', 'keyup', 'keypress']) {
+        search.addEventListener(type, (event) => {
+          event.stopPropagation();
+          if (type !== 'keydown') return;
+          if (event.key === 'Enter') {
+            const first = [...host.shadowRoot.querySelectorAll('[data-pick]')].find((b) => b.style.display !== 'none');
+            if (first) {
+              event.preventDefault();
+              first.click();
+            }
+          } else if (event.key === 'Escape') {
+            search.value = view.query = '';
+            filter();
+          }
+        });
+      }
+      if (searching) {
+        search.focus();
+        const end = search.value.length;
+        search.setSelectionRange(end, end);
+      }
     }
   }
 
@@ -2526,6 +2584,7 @@
   function notice(text, choices = []) {
     view.note = String(text || '');
     view.choices = Array.isArray(choices) ? choices : [];
+    view.query = '';
     render();
   }
 

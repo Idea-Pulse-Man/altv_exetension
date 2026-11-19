@@ -21,7 +21,7 @@
     button { font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; }
     button.primary { background: var(--accent); border-color: var(--accent); color: #062e22; font-weight: 600; }
     button.link { border: 0; padding: 0; color: var(--accent); text-decoration: underline; }
-    input[type=text] { font: inherit; width: 100%; box-sizing: border-box; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--fg); }
+    input[type=text], input[type=password] { font: inherit; width: 100%; box-sizing: border-box; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--fg); }
     ul, ol { margin: 0; padding: 0 0 0 16px; max-height: 160px; overflow: auto; }
     li { margin: 3px 0; }
     ul.events { list-style: none; padding: 0; }
@@ -36,7 +36,10 @@
   </header>
 
   <section>
-    <div class="row"><span>romva.space</span><span id="account" class="muted">…</span></div>
+    <div class="row"><span>Profile</span><span id="account" class="muted">…</span></div>
+    <div id="tokenHelp" class="muted" hidden style="margin:2px 0 6px">
+      Paste the Romva token for your Profile below (the Super Admin makes it on romva.space → Tokens). No sign-in is needed.
+    </div>
     <div class="row"><span>ChatGPT</span><span id="chatgpt" class="muted">…</span></div>
     <div class="row" id="chatgptRow" hidden>
       <button class="primary" id="chatgptSignIn">Sign in to ChatGPT</button>
@@ -69,7 +72,9 @@
   </section>
 
   <section>
-    <div class="row"><span>romva.space address</span></div>
+    <div class="row"><span>Romva token</span></div>
+    <input type="password" id="token" placeholder="rmv_…" autocomplete="off" spellcheck="false" />
+    <div class="row" style="margin-top:8px"><span>romva.space address</span></div>
     <input type="text" id="apiUrl" />
     <div class="muted" style="margin-top:6px">It never clicks Submit: check each form and submit it yourself. The status on romva.space is not changed.</div>
   </section>
