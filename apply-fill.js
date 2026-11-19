@@ -71,7 +71,9 @@
     /online|internet|web ?site|career(s)? (site|page)|search engine|google/,
   ];
   /** A referrer's name or email: never filled in. */
-  const REFERRER = /referr(er|ed by|al name)|who referred|referring (employee|person)|name of (the )?(person|employee) who/;
+  const REFERRER = /referr(er|ed by|al name)|who referred|referring (employee|person)|name of (the )?(person|employee) who|what is (their|his|her) (full )?name|\btheir (full )?name\b/;
+  /** "Preferred Name", "Nickname": the first name (not the email its help text may mention). */
+  const PREFERRED_NAME = /(preferred|chosen) (first )?name|nick ?name/;
   /** Salary questions: ChatGPT answers them (the middle of the posted range, else 150000). */
   const SALARY = /salary|compensation|pay (expectation|requirement)|desired (pay|rate)|expected (pay|rate)/;
   /** More options than this (a list of countries) is not sent to ChatGPT. */
@@ -282,8 +284,9 @@
       if (!current) continue; // empty: filled as usual
       const own = norm(`${labelOf(el)} ${el.name || ''} ${el.id || ''} ${el.getAttribute('autocomplete') || ''}`);
       if (REFERRER.test(own) || /emergency|reference|manager|recruiter|spouse|parent/.test(own)) continue;
+      if (PREFERRED_NAME.test(own)) continue;
       const kind =
-        el.type === 'email' || /e-?mail/.test(own)
+        el.type === 'email' || (/e-?mail/.test(own) && !/\bname\b/.test(own))
           ? 'email'
           : el.type === 'tel' || /phone|mobile|\bcell\b|\btel\b/.test(own)
             ? 'phone'
@@ -511,7 +514,9 @@
     if (SOURCE.test(own)) return 'Jobright AI';
     const fixed = fixedAnswer(own);
     if (fixed) return fixed[0];
-    if (el.type === 'email' || /e-?mail/.test(d)) return a.email;
+    // Before email: "Preferred Name … used on your email and HRIS profile" is a name box.
+    if (PREFERRED_NAME.test(own)) return a.firstName;
+    if (el.type === 'email' || (/e-?mail/.test(d) && !/\bname\b/.test(own))) return a.email;
     if (el.type === 'tel' || /phone|mobile|\bcell\b/.test(d)) return phoneFor(el, a.phone);
     if (/linkedin/.test(d)) return a.linkedin;
     if (/github/.test(d)) return a.github;
@@ -521,7 +526,7 @@
     if (/last[\s_-]*name|family[\s_-]*name|surname|\blname\b|lastname/.test(d)) return a.lastName;
     if (/current (company|employer)|company name|\borg\b|current organi[sz]ation/.test(d)) return a.currentCompany;
     if (/current (job )?(title|role|position)|job title/.test(d)) return a.currentTitle;
-    if (/\b(full[\s_-]*)?name\b|your name|legal name/.test(d) && !/company|employer|school|university|reference|manager|user ?name|recruiter|referr/.test(d)) {
+    if (/\b(full[\s_-]*)?name\b|your name|legal name/.test(d) && !/company|employer|school|university|reference|manager|user ?name|recruiter|referr|\b(their|his|her)\b/.test(d)) {
       return a.fullName;
     }
     if (/zip|postal/.test(d)) return a.zipCode;
@@ -1286,7 +1291,7 @@
       if (/cover[\s_-]*letter/.test(asked)) continue;
       // "If yes to the previous question(s)… If no, list N/A": the earlier ones (sponsorship, a visa, a
       // referral) are answered No, so N/A.
-      if (/^if\s*["“]?yes["”]?\b/.test(asked) && /\bn\/a\b/.test(`${asked} ${describe(el)}`)) {
+      if (/^if\s*(you (answered|said|selected|chose)\s*)?["“]?yes["”]?\b/.test(asked) && /\bn\/a\b/.test(`${asked} ${describe(el)}`)) {
         setValue(el, 'N/A');
         settled += 1;
         continue;
