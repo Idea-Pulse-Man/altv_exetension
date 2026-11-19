@@ -1054,14 +1054,29 @@ async function onHotkey(tab) {
     // offered, whatever its status (Draft, Applied, Interview…), so the banner's search finds any
     // company: the likely ones first, then the waiting and open ones, then the rest, newest first.
     const all = new Map(candidates);
+    let everyJob = null;
     try {
-      const every = await api('/api/auto-make/apply/all?limit=1000');
-      for (const r of every?.jobs ?? []) {
-        const known = all.get(r.bidId);
-        all.set(r.bidId, known ? { ...known, status: r.status } : { ...r, at: Date.parse(r.createdAt) || 0 });
-      }
+      everyJob = (await api('/api/auto-make/apply/all?limit=1000'))?.jobs ?? null;
     } catch {
-      // the ready and open ones are still offered
+      // a romva.space without /apply/all yet: its plain Applications list, same Profile scope
+      try {
+        const bids = await api('/api/bids');
+        everyJob = (Array.isArray(bids) ? bids : bids?.items ?? []).map((b) => ({
+          bidId: b.id,
+          number: b.number,
+          company: b.company,
+          role: b.role,
+          jobUrl: b.jobUrl ?? '',
+          status: b.status,
+          createdAt: b.bidDate,
+        }));
+      } catch (error) {
+        await note(`Could not load every application from romva.space (${error.message}): only the ready ones are offered.`, 'warn');
+      }
+    }
+    for (const r of everyJob ?? []) {
+      const known = all.get(r.bidId);
+      all.set(r.bidId, known ? { ...known, status: r.status } : { ...r, at: Date.parse(r.createdAt) || 0 });
     }
     const likely = matchPage([...all.values()], tab.url, info);
     const first = new Set([...likely, ...matches].map((j) => j.bidId));
