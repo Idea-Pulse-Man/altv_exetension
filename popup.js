@@ -159,14 +159,21 @@ async function render() {
   try {
     const me = await call('/api/auth/me');
     const profile = me?.token?.profile?.name;
+    const expiresAt = me?.token?.expiresAt ? new Date(me.token.expiresAt) : null;
+    const daysLeft = expiresAt ? Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000) : null;
     $('account').textContent = profile ? `${profile}${me.token.label ? ` · ${me.token.label}` : ''}` : 'token works';
-    $('account').className = 'ok';
+    $('account').className = daysLeft !== null && daysLeft <= 7 ? 'warn' : 'ok';
+    $('account').title = expiresAt
+      ? `Token expires ${expiresAt.toLocaleDateString()}${daysLeft <= 7 ? ` (in ${daysLeft} day(s)): ask the Super Admin for a new one` : ''}`
+      : '';
     $('tokenHelp').hidden = true;
   } catch (error) {
     $('account').textContent = error.noToken
       ? 'No token: paste it below'
       : error.status === 401
-        ? 'Token refused: revoked? Paste a new one'
+        ? /expired/i.test(error.message)
+          ? 'Token expired: paste a new one'
+          : 'Token refused: revoked? Paste a new one'
         : 'Cannot reach romva.space';
     $('account').className = 'err';
     $('tokenHelp').hidden = false;
