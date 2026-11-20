@@ -53,7 +53,8 @@ the application form shows:
 
 - **From the Profile:** name, email, phone, LinkedIn, GitHub and website
   (GitHub is always https://github.com/jonathan0724 and the portfolio /
-  personal website https://jonathan.dev),
+  personal website https://jonathan.dev; a field asking for an X / Twitter
+  account gets https://x.com/jonathanbai, no other field does),
   location and address, current company and title, the cover letter box,
   work authorisation, sponsorship, relocation, and the voluntary EEO
   questions, wherever the site left them empty. Current company and title
@@ -115,12 +116,14 @@ the application form shows:
   type-to-search and "mark all that apply" lists, radios, tick boxes, Yes/No
   buttons), in the form's own words:
   - gender identity: **Man** (*Male*)
-  - racial / ethnic background: **East Asian** (else *Asian (Not Hispanic or
+  - racial / ethnic background: **South Asian** (else *Asian (Not Hispanic or
     Latino)*, *Asian*); Hispanic or Latino: **No**
-  - sexual orientation, transgender: **I don't wish to answer**
+  - sexual orientation: **Heterosexual**; transgender: **No**
   - disability: **No**
   - veteran: **No, I am not a veteran or active member** (*I am not a
     protected veteran*…)
+  - current age / age range: **30-39** ("at least 18?" questions are Yes)
+  - "Which of the following communities do you belong to?": **Parent** only
 
   A question that only shows up after another is answered (Greenhouse's
   *Please identify your race*, once *Hispanic/Latino?* is No) is answered

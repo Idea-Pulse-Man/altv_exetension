@@ -535,6 +535,7 @@
     if (el.type === 'tel' || /phone|mobile|\bcell\b/.test(d)) return phoneFor(el, a.phone);
     if (/linkedin/.test(d)) return a.linkedin;
     if (/github/.test(d)) return a.github;
+    if (TWITTER.test(d)) return a.twitter; // only a field that asks for the X / Twitter account
     if (/portfolio|website|personal (site|url|page)|other (url|link|website)/.test(d)) return a.website;
     if (/preferred|middle|nick ?name/.test(d)) return undefined;
     if (/first[\s_-]*name|given[\s_-]*name|\bfname\b|firstname/.test(d)) return a.firstName;
@@ -647,6 +648,18 @@
     }
     // "Have you been convicted of a felony?", criminal records: No.
     if (/convicted|conviction|felony|felonies|misdemeanou?r|pleaded (guilty|no contest)|criminal (record|offen[cs]e|charge|histor)/.test(d)) return 'No';
+    // "What is your current age?", age range / group: 30-39. Not "Are you at least 18 years of age?" (Yes, from ChatGPT).
+    if (/(what is |what's )?your (current )?age\b|\bcurrent age\b|\bage (range|group|bracket)\b|how old are you/.test(d) && !/at least|\b1[68]\b|\b21\b|legal age|minimum age|of age\b/.test(d)) {
+      return ['30-39', '30 - 39', '30–39', '30 – 39', '30 to 39', '30-39 years', '30-39 years old'];
+    }
+    // "Which of the following communities do you belong to?": Parent only (no disability, not a veteran, not neurodiverse).
+    if (/\bcommunit(y|ies)\b/.test(d) && /belong|identify|part of|member/.test(d)) return ['Parent', 'Parents', 'Parent or caregiver', 'Parent / caregiver', 'Caregiver'];
+    // Sexual orientation: Heterosexual. Transgender, LGBTQ+: No. (Before the gender rule: "transgender" holds "gender".)
+    if (/sexual orientation|orientation sexuelle/.test(d)) {
+      return ['Heterosexual', 'Straight', 'Heterosexual or straight', 'Straight / Heterosexual', 'Straight/Heterosexual'];
+    }
+    if (/transgender|\btrans\b/.test(d)) return ['No', 'No, I do not identify as transgender', 'Not transgender', 'Cisgender'];
+    if (/lgbt/.test(d)) return 'No';
     const fixed = fixedAnswer(d);
     if (fixed) return fixed;
     // A U.S. citizen (fixedAnswer): always authorised to work. "What is the source of your right to work?"
@@ -682,8 +695,8 @@
     // The last answer serves "Are you Hispanic or Latino?" (Yes / No).
     if (/hispanic|latin/.test(v)) return ['Hispanic or Latino', 'Hispanic/Latino', 'Hispanic', 'Latino', 'Latinx', 'Yes'];
     const words = {
-      // East Asian first where a form splits Asian up (East / South / Southeast).
-      asian: ['East Asian', 'Asian (Not Hispanic or Latino)', 'Asian'],
+      // South Asian first where a form splits Asian up (East / South / Southeast).
+      asian: ['South Asian', 'Asian (Not Hispanic or Latino)', 'Asian'],
       white: ['White', 'Caucasian'],
       black: ['Black or African American', 'Black', 'African American'],
       'american indian': ['American Indian or Alaska Native', 'American Indian', 'Native American'],
@@ -1832,14 +1845,16 @@
   /** Where the applicant lives, whatever the Profile says: every location question gets this. */
   const HOME = { city: 'Millbrae', state: 'California', country: 'United States' };
   /**
-   * The voluntary EEO answers, fixed whatever the Profile says: Man, East Asian, no disability, not a
-   * veteran. Sexual orientation, transgender and any other such question get "I don't wish to answer".
+   * The voluntary EEO answers, fixed whatever the Profile says: Man, South Asian, no disability, not a
+   * veteran. Sexual orientation is Heterosexual and transgender is No (ruleAnswer).
    */
   const EEO = { gender: 'Male', ethnicity: 'Asian', disabilityStatus: 'No, I do not have a disability', veteranStatus: 'I am not a veteran' };
   /** The applicant's current company, fixed whatever the Resume or Profile lists first. */
   const CURRENT_COMPANY = 'Airbnb';
-  /** The applicant's GitHub and portfolio site, fixed whatever the Profile says. */
-  const LINKS = { github: 'https://github.com/jonathan0724', website: 'https://jonathan.dev' };
+  /** The applicant's GitHub, portfolio site and X (Twitter) account, fixed whatever the Profile says. */
+  const LINKS = { github: 'https://github.com/jonathan0724', website: 'https://jonathan.dev', twitter: 'https://x.com/jonathanbai' };
+  /** A field asking for the X / Twitter account ("Twitter URL", "X profile", "x.com handle"). */
+  const TWITTER = /twitter|\bx\.com\b|\bx[\s_-]*(\(formerly twitter\)[\s_-]*)?(profile|account|handle|url|link|username)\b/;
   const atHome = (a) => ({
     ...a,
     ...HOME,
