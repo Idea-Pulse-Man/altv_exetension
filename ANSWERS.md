@@ -98,8 +98,11 @@ General rules:
 
 | Question | Answer | By |
 |---|---|---|
-| Highest degree, school, field of study, graduation year | from the Resume | Resume |
-| Overall college GPA | **3.8** (a list of ranges: the one holding 3.8) | Rule |
+| School / University / College / School Name / Institution (list, type-to-search box, or text box) | **University of California - Berkeley** (whatever the list calls it: "University of California, Berkeley", "UC Berkeley"; never Berkeley College, Berkeley City College or Berkeley Extension); a type-to-search box gets it typed and the suggestion picked; only when empty | Rule |
+| Degree / Degree type / Highest degree / Highest level of education / Education level | **Bachelor's Degree** (in the list's words: "Bachelor's", "Bachelors", "BS"); only when empty | Rule |
+| Do you have a bachelor's (undergraduate, 4-year, college) degree (or higher)? | **Yes** (a master's / PhD, or a degree in a named field, is answered from the Resume) | Rule |
+| Field of study / major / discipline, graduation year | from the Resume | Resume |
+| Overall college GPA (list or box) | **3.8** (a list of ranges: the one holding 3.8) | Rule |
 | Is your GPA at least 3.0? | **Yes** | Resume |
 | Are you a student (full- or part-time)? | **No** | Rule |
 | Primary / native language | **English** | Rule |

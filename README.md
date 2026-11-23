@@ -96,6 +96,8 @@ the application form shows:
 - **Fixed answers:** relocation **No**; sponsorship **No** ("require authorization to work" **No**;
   "authorized / legally allowed to work without sponsorship" **Yes**); convicted of a felony / criminal record **No**;
   lived in the US (for the last N years) **Yes**; college GPA **3.8** (a list of ranges: the one holding 3.8);
+  School **University of California - Berkeley** (picked from the list, or typed and its suggestion picked),
+  Degree / highest level of education **Bachelor's Degree**, "do you have a bachelor's degree?" **Yes**;
   remote work: works from where you live **Yes**, time zone **Pacific
   (America/Los_Angeles)** (a time zone the site filled in from the computer's
   clock, e.g. America/Chicago, is chosen again, once), when can you work

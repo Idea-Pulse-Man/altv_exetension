@@ -611,6 +611,83 @@
   }
 
   /**
+   * Education (screenshot on 2026-11-23): School **University of California - Berkeley**, Degree **Bachelor's
+   * Degree**, GPA 3.8. In a list, a type-to-search box or a plain box; an entry that already holds a school or
+   * degree is kept.
+   */
+  const SCHOOL = 'University of California - Berkeley';
+  const SCHOOL_ANSWERS = [
+    SCHOOL,
+    'University of California, Berkeley',
+    'University of California-Berkeley',
+    'University of California at Berkeley',
+    'University of California Berkeley',
+    'UC Berkeley',
+  ];
+  /** Typed into a school box that suggests as you type (Greenhouse looks schools up), best first. */
+  const SCHOOL_SEARCHES = [SCHOOL, 'Berkeley', 'UC Berkeley', 'University of California'];
+  /** "School", "University", "College/University", "School Name", "Name of institution", "Which university did you attend?". */
+  const SCHOOL_Q =
+    /^(name of (your |the )?)?(school|college|university|institution|educational institution|academic institution|alma mater)\b|\b(school|college|university|institution) (name|attended)\b|\b(which|what) (school|college|university|institution)\b/;
+  /** Not the school itself: its dates, city, degree or major, high school, or a question about being a student. */
+  const NOT_SCHOOL =
+    /high school|\bstudents?\b|\b(city|state|country|location|address|zip|postal|phone|e-?mail|website|url)\b|\b(date|year|month)s?\b|\bgpa\b|\bdegrees?\b|\bmajor\b|discipline|field of study|area of study|\b(do|are) you\b|\bcurrently\b|\benrolled\b/;
+  const isSchoolQ = (d) => SCHOOL_Q.test(d) && !NOT_SCHOOL.test(d);
+  /** The UC Berkeley option among schools, shortest first: never Berkeley College, Berkeley City College or an Extension. */
+  function schoolOption(options) {
+    const list = usable(options);
+    const names = SCHOOL_ANSWERS.map(norm);
+    return (
+      list.find((o) => names.includes(o.text)) ||
+      list
+        .filter((o) => /\bberkeley\b/.test(o.text) && /university of california|\buc\b|\bu\.c\./.test(o.text) && !/extension|summer|city college|berkeley college/.test(o.text))
+        .sort((x, y) => x.text.length - y.text.length)[0] ||
+      null
+    );
+  }
+  /** Degree: Bachelor's Degree, in the words lists use for it, best first. */
+  const DEGREE = [
+    "Bachelor's Degree",
+    "Bachelor's",
+    'Bachelors Degree',
+    'Bachelors',
+    'Bachelor Degree',
+    'Bachelor of Science',
+    'Bachelor of Science (BS)',
+    'Bachelor',
+    'BS',
+    'B.S.',
+    'Undergraduate Degree',
+    '4 Year Degree',
+    '4-Year Degree',
+    'Four-Year Degree',
+    'College Degree',
+  ];
+  /** "Degree", "Degree Type", "Highest degree earned", "Highest level of education", "Education level". */
+  const DEGREE_Q =
+    /^(highest )?degree( (type|level|obtained|earned|received|attained|completed|achieved|held|name|title))?\b|\b(type|level) of degree\b|\bhighest (level of )?(education|degree|qualification|educational|academic)|\b(education|educational|academic) (level|attainment)\b|\blevel of (education|study|schooling)\b/;
+  /** Not the degree itself: its field or major, its dates, a degree being studied for, "degree of fluency". */
+  const NOT_DEGREE =
+    /\b(field|major|discipline|area|subject|concentration|speciali[sz]ation|minor|gpa|date|year|month|in progress|pursuing|expected)\b|fluen|proficien|\b(do|are|will) you\b/;
+  /** "Do you have a bachelor's degree (or higher)?": Yes. A master's / PhD, or a degree in a named field, is ChatGPT's. */
+  const HAS_BACHELOR =
+    /\b(do you (have|hold|possess)|have you (completed|earned|obtained|received|attained)|did you (complete|earn|obtain|receive|graduate with))\b[^?]{0,30}\b(bachelor'?s?|undergraduate|college|university|4[\s-]year|four[\s-]year)( level)? degree\b/;
+  const HIGHER_DEGREE = /master|\bmba\b|ph\.? ?d|doctor|\bgraduate degree|advanced degree|post[\s-]?graduate|\bdegree in\b/;
+
+  /** The school list or box: University of California - Berkeley, chosen from its list, else typed and its suggestion picked. */
+  async function fillSchool(el, force = false) {
+    if (!force && comboValue(el)) return true;
+    const asOptions = (els) => els.map((o) => ({ el: o, text: norm(o.innerText), label: o.innerText.replace(/\s+/g, ' ').trim() }));
+    const option = schoolOption(asOptions(await comboOpen(el)));
+    comboClose(el);
+    await wait(100);
+    if (option && (await comboChoose(el, option.label))) return true;
+    if (!(el.tagName === 'INPUT' ? el : el.querySelector('input'))) return false;
+    return searchPick(el, SCHOOL_SEARCHES, (found) => schoolOption(asOptions(found))?.el ?? null);
+  }
+  const schoolTries = new WeakMap(); // school list → times Berkeley was looked for in it
+
+  /**
    * Facts fixed for every applicant: a U.S. citizen, not a student, English
    * as the primary language. The answers to try, best first (option lists
    * word them differently); a secondary language is left empty.
@@ -624,6 +701,10 @@
     if (/\bgpa\b|grade point average/.test(d) && !/(minimum|at least|above|over|or higher|or above)\b/.test(d)) {
       return ['3.8', '3.8/4.0', '3.80', '3.75 - 4.0', '3.7 - 4.0', '3.6 - 4.0', '3.5 - 4.0', '3.5-4.0', '3.50 - 4.00', '3.5 and above', '3.5+', 'Above 3.5', '3.5 or higher'];
     }
+    // Education: School University of California - Berkeley; Degree Bachelor's Degree; "Do you have a bachelor's degree?" Yes.
+    if (isSchoolQ(d)) return SCHOOL_ANSWERS;
+    if (DEGREE_Q.test(d) && !NOT_DEGREE.test(d)) return DEGREE;
+    if (HAS_BACHELOR.test(d) && !HIGHER_DEGREE.test(d)) return ['Yes'];
     // Text messages (SMS) about the application: Yes, you agree to them.
     if (/text messag|\bsms\b/.test(d) && /consent|agree|receive|opt[\s-]?in|updates/.test(d)) {
       return ['Yes', 'Yes, I consent', 'I consent', 'I agree', 'Opt in'];
@@ -906,6 +987,11 @@
         const option = list.find((o) => board.test(o.text));
         if (option) return option;
       }
+    }
+    // A list of schools: UC Berkeley's option, however the list words it (not Berkeley College).
+    if (isSchoolQ(question)) {
+      const school = schoolOption(list);
+      if (school) return school;
     }
     return (
       pickAny(list, ruleAnswer(question, a)) ||
@@ -1657,6 +1743,16 @@
       if (shownValue && !wrongTimeZone(el, shownValue)) continue;
       if (shownValue) timeZonesSet.add(el); // the site's own time zone: chosen again, once
       if (isLocation(el)) continue; // a city box: Millbrae is typed in it by fillLocation
+      // School: University of California - Berkeley, from its list or typed and its suggestion picked (Greenhouse
+      // looks schools up as you type). Twice at most; then it is ChatGPT's, like any other list.
+      if (isSchoolQ(norm(clean(labelOf(el)) || el.id || el.getAttribute('name') || ''))) {
+        const tries = schoolTries.get(el) ?? 0;
+        if (tries < 2) {
+          schoolTries.set(el, tries + 1);
+          if (await oneAtATime(() => fillSchool(el))) settled += 1;
+          continue;
+        }
+      }
       let options = comboSeen.get(el);
       if (!options) {
         options = await oneAtATime(async () => {
@@ -1772,6 +1868,10 @@
       if (isLocation(combo)) {
         await oneAtATime(() => fillLocation(combo, a));
         return { done: true, question, answer: placeText(a) };
+      }
+      if (isSchoolQ(norm(question))) {
+        const ok = await oneAtATime(() => fillSchool(combo, true));
+        return ok ? { done: true, question, answer: SCHOOL } : null;
       }
       const options = await oneAtATime(async () => {
         const opened = await comboOpen(combo);
