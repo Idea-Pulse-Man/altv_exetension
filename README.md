@@ -38,7 +38,9 @@ the application form shows:
 
 - **Files first:** this application's Resume and cover letter PDFs are
   attached, each in its own box: the box titled *Cover letter* gets the cover
-  letter, even when the title sits above its "Drop or select" area (named as
+  letter, even when the title sits above its "Drop or select" area, and the
+  box titled *Résumé* (with or without accents) gets the Resume, also a
+  dashed "Drop or select (.doc / .docx / .pdf)" area (named as
   in your Resume folder, e.g.
   `Jonathan_Bai_Curai_Health_resume.pdf`). They come from romva.space with the
   application, so it does not matter which computer made them. They are
@@ -52,9 +54,11 @@ the application form shows:
   after that.
 
 - **From the Profile:** name, email, phone, LinkedIn, GitHub and website
-  (GitHub is always https://github.com/jonathan0724 and the portfolio /
+  (LinkedIn is always https://www.linkedin.com/in/jonathan-bai-77636676/,
+  GitHub https://github.com/jonathan0724 and the portfolio /
   personal website https://jonathan.dev; a field asking for an X / Twitter
-  account gets https://x.com/jonathanbai, no other field does),
+  account gets https://twitter.com/jonathanbai and one asking for Facebook gets
+  https://www.facebook.com/jonathanbai, no other field does),
   location and address, current company and title, the cover letter box,
   work authorisation, sponsorship, relocation, and the voluntary EEO
   questions, wherever the site left them empty. Current company and title
@@ -107,10 +111,31 @@ the application form shows:
   availability are not dates); OFAC / export control ("a citizen or resident
   of Cuba, Iran, North Korea, Russia, Syria…?") **No**; "If yes to the
   previous question… if no, list N/A" **N/A**; salary is the middle of the posted range, or **150000** when
-  none is given; "how did you hear about us" is **Jobright AI**, else a job
-  board (a job board option, **LinkedIn**, **Indeed**, Glassdoor…, "Online" /
+  none is given; "how did you hear about us" is **Jobright AI**, else **Indeed**, else a job
+  board (a job board option, **LinkedIn**, Glassdoor…, "Online" /
   "Company website"), never Job Fair or a referral; a referrer's name is never written (a required referrer box, or
   one that says "If No, type N/A", gets **N/A**).
+- **This company:** "Have you previously been employed by …?", "Are you a
+  current or former employee?", "Do you know anyone who works here?", "Do you
+  have relatives or friends employed by …?" and "Were you referred by an
+  employee?" are all **No**.
+- **Address:** City **Millbrae** and State **California** (also when the site
+  filled the City from the Resume with somewhere else, such as "Francisco",
+  and again if it puts that back; California is found in long State lists
+  that draw only part of their options), with the Profile's address and
+  postal code.
+- **Work Experience entries** ("Work Experience 1", "Work Experience 2"…):
+  a box the site already filled is never changed. An empty Location gets
+  **Millbrae, CA, USA**; an empty Job Title or Company gets that job's own
+  title and company from the Resume (by ChatGPT), never the current company.
+  Its dates ("Start date month", "Start date year", "End date") are that
+  job's dates from the Resume, never the availability date.
+- **Photo:** an upload box for a photo ("Photo", "Profile picture",
+  "Headshot", or one that takes images only) gets `photo.jpg` from the
+  extension folder, on Alt+V and on Alt+R. A Photo ID, licence or passport
+  box never does. To change the photo, replace `photo.jpg` and reload the
+  extension.
+- **Every confirmed answer** is listed in [ANSWERS.md](ANSWERS.md).
 - **EEO / demographic questions** have fixed answers (set in the extension,
   whatever the Profile says), in every kind of answer box (drop-down,
   type-to-search and "mark all that apply" lists, radios, tick boxes, Yes/No
@@ -119,11 +144,17 @@ the application form shows:
   - racial / ethnic background: **South Asian** (else *Asian (Not Hispanic or
     Latino)*, *Asian*); Hispanic or Latino: **No**
   - sexual orientation: **Heterosexual**; transgender: **No**
-  - disability: **No**
+  - disability: **No** (also Workday's "Please check one of the boxes below:",
+    whose tick boxes say what it is about: *No, I do not have a disability and
+    have not had one in the past*)
   - veteran: **No, I am not a veteran or active member** (*I am not a
     protected veteran*…)
-  - current age / age range: **30-39** ("at least 18?" questions are Yes)
+  - current age / age range: **30-39**; "Are you over the age of 18?", "at least 18 / 21?" (also YES / NO buttons): **Yes**
   - "Which of the following communities do you belong to?": **Parent** only
+  - US Government security clearance: an active **Secret** clearance. "What
+    level of clearance do you hold?" (text box or list) is **Secret**; "Do you
+    hold an active security clearance?" is **Yes**; a question about Top
+    Secret / TS/SCI alone is left to ChatGPT, which knows it is Secret
 
   A question that only shows up after another is answered (Greenhouse's
   *Please identify your race*, once *Hispanic/Latino?* is No) is answered
@@ -193,6 +224,10 @@ login, a step that shows its upload later), press **Alt+R** on that page:
   / Dropbox, **Upload**, **Browse**…): Romva presses *My Computer* (or
   *Upload*) under the Resume heading, and under the Cover letter heading, and
   hands the site the PDF instead of opening the file picker.
+- A drop area with no button of its own (**Choose a file or drop it here**,
+  *Drag and drop your resume here*, *Upload a file or drag and drop*): Romva
+  clicks it, and when that opens no file box, drops the PDF on it as a drag
+  from the desktop would.
 - The banner says what was attached, and what had no place on the page.
 
 ### 5. Alt+A: answer the question you are in
@@ -245,3 +280,5 @@ and changes nothing on romva.space.
 | `chatgpt.js` | runs in the ChatGPT window: sends the prompt, reads the answer |
 | `site-bridge.js` | runs on romva.space: passes the Apply button to the extension |
 | `popup.html`, `popup.js` | the popup |
+| `photo.jpg` | the applicant's photo, for a form that asks for one |
+| `ANSWERS.md` | every form question whose right answer was confirmed, and what Romva puts there |

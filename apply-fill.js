@@ -61,15 +61,28 @@
   const PLACEHOLDER = /^[\s\-–—]*(select|choose|please select|pick one|no answer)\b|^(--|—|–)|^start typing/; // "–Select–", "-- No answer --"
   /** "How did you hear about us?" */
   const SOURCE = /how did you (hear|find|learn|come across)|where did you (hear|find|see|learn)|\b(lead|application|referral|candidate) source\b|^source\b/;
-  /** Job board options, best first: Jobright AI, then any job board. */
+  /** Job board options, best first: Jobright AI, else Indeed, then any other job board. */
   const JOB_BOARDS = [
     /job ?right|job ?light/,
+    /indeed/,
     /job ?board|job site|online job|job (search )?(website|platform)|job posting/,
     /linkedin/,
-    /indeed/,
     /glassdoor|ziprecruiter|monster|\bdice\b|wellfound|angel ?list|built ?in|simplyhired|careerbuilder|hired\.com|otta|welcome to the jungle/,
     /online|internet|web ?site|career(s)? (site|page)|search engine|google/,
   ];
+  /** "Are you over the age of 18 years old?", "at least 18 years of age", "21+", "of legal working age". */
+  const AGE_LIMIT = /\b(1[68]|21) ?(\+|years? (of age|old)|or (older|over|above))|\bage of (1[68]|21)\b|\b(over|at least|under|older than|younger than) (the age of )?(1[68]|21)\b|legal (working )?age|minimum age|age of majority|\bare you (1[68]|21)\b/;
+  /**
+   * "Have you previously been employed by RTS?", "Have you ever worked for us?", "Are you a current or former
+   * employee of…?", "Have you worked at Acme before?": the applicant never has (answered No).
+   */
+  const FORMER_EMPLOYEE =
+    /\b(previously|ever|formerly|before|in the past|prior(ly)?)\b[^.?]{0,25}\b(employed|worked|been (an? )?(employee|contractor|consultant|intern))\b[^.?]{0,15}\b(by|for|at|with (us|our|this|the company))\b|\bworked (for|at) [^.?]{1,40}\b(before|previously|in the past)\b|\b(current or former|former or current|former|ex-)\s*(employee|contractor|intern|staff)\b|\b(rehire|re-hire|return(ing)? employee|boomerang)\b/;
+  /** Not this company: a kind of company or a skill ("worked for a startup before", "worked with React before"). */
+  const NOT_THIS_COMPANY = /\b(an?|any) (startup|start-up|company|firm|business|organi[sz]ation|agency|employer|team|role)\b|\bstartups?\b|similar|industry|environment|\bremote\b/;
+  /** "Do you know anyone who works here?", "relatives / family / friends employed by…": the applicant knows nobody there. */
+  const KNOWS_SOMEONE =
+    /\b(know|acquainted with) (anyone|anybody|someone|somebody|any (current )?(employees?|staff|people|persons?))\b|\b(relatives?|family members?|famil(y|ies)|friends?|spouse|domestic partner|household member|in-laws?)\b[^.?]{0,60}\b(employ|work|staff|board|serv(e|ing))\w*|\b(related to|relationship with) (an?|any) (current )?(employee|staff|member|officer|director)\b|\bpersonal relationship\b/;
   /** A referrer's name or email: never filled in. */
   const REFERRER = /referr(er|ed by|al name)|who referred|referring (employee|person)|name of (the )?(person|employee) who|what is (their|his|her) (full )?name|\btheir (full )?name\b/;
   /** A city or postal code that is not where the applicant lives (a school's, an employer's, a birthplace). */
@@ -278,12 +291,29 @@
    * Profile's, once per box. Anything typed there afterwards is left alone.
    */
   const contactChecked = new WeakSet();
+  /** Boxes corrected here: box → { wrong: the site's value, wanted, tries }. */
+  const contactFixed = new WeakMap();
   function replaceContacts(a) {
     let replaced = 0;
     for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=email], input[type=tel]')) {
-      if (contactChecked.has(el) || !visible(el) || el.readOnly || isCombo(el) || isSearch(el) || inChrome(el)) continue;
+      if (!visible(el) || el.readOnly || isCombo(el) || isSearch(el) || inChrome(el)) continue;
       const current = String(el.value || '').trim();
+      if (contactChecked.has(el)) {
+        // The site put its wrong value back (Workday restores the "Francisco" it read off the Resume): set
+        // again, 3 times in all. A value the person typed is anything else, and is left alone.
+        const fixed = contactFixed.get(el);
+        if (fixed && fixed.tries < 3 && norm(current) === fixed.wrong) {
+          fixed.tries += 1;
+          forceValue(el, fixed.wanted);
+          replaced += 1;
+        }
+        continue;
+      }
       if (!current) continue; // empty: filled as usual
+      if (workSection(el)) {
+        contactChecked.add(el); // a past job's company or city: the Resume's, never changed
+        continue;
+      }
       const own = norm(`${labelOf(el)} ${el.name || ''} ${el.id || ''} ${el.getAttribute('autocomplete') || ''}`);
       if (REFERRER.test(own) || /emergency|reference|manager|recruiter|spouse|parent/.test(own)) continue;
       if (PREFERRED_NAME.test(own)) continue;
@@ -313,10 +343,30 @@
         phone: kind === 'phone' && phoneFor(el, a.phone),
       }[kind];
       if (!wanted || sameContact(kind, current, wanted)) continue;
-      setValue(el, wanted);
+      contactFixed.set(el, { wrong: norm(current), wanted, tries: 1 });
+      forceValue(el, wanted);
       replaced += 1;
     }
     return replaced;
+  }
+
+  /**
+   * Sets a value over one the site put there itself, and makes it stay: where the box still shows its own
+   * text, the value is typed in as a person types it; then the box is left, as a person leaves it, so the
+   * site keeps the new value rather than its own.
+   */
+  function forceValue(el, value) {
+    setValue(el, value);
+    if (norm(el.value) !== norm(value)) {
+      try {
+        el.focus();
+        el.select?.();
+        document.execCommand('insertText', false, value);
+      } catch {
+        // left as setValue left it
+      }
+    }
+    settle(el);
   }
 
   function referrerText(el, label) {
@@ -432,6 +482,9 @@
     if (/cover[\s_-]*letter/.test(own)) return data.coverLetterText || undefined;
     if (RESUME_BOX.test(own) && !NOT_RESUME_BOX.test(own)) return resumeText(data) || undefined;
     if (LEGAL_COMMENT.test(own)) return LEGAL_TEXT;
+    // "Please specify what level of clearance you hold": Secret. "Do you hold an active clearance?": said in full.
+    const clearance = clearanceAnswer(own);
+    if (clearance) return clearance[0] === 'Yes' ? 'Yes, I hold an active US Government Secret clearance.' : clearance[0];
     return undefined;
   }
 
@@ -533,9 +586,10 @@
     if (PREFERRED_NAME.test(own)) return a.firstName;
     if (el.type === 'email' || (/e-?mail/.test(d) && !/\bname\b/.test(own))) return a.email;
     if (el.type === 'tel' || /phone|mobile|\bcell\b/.test(d)) return phoneFor(el, a.phone);
-    if (/linkedin/.test(d)) return a.linkedin;
+    if (/linkedin/.test(d)) return a.linkedin; // LINKS: never left empty, even when the Profile has none
     if (/github/.test(d)) return a.github;
     if (TWITTER.test(d)) return a.twitter; // only a field that asks for the X / Twitter account
+    if (FACEBOOK.test(d)) return a.facebook; // only a field that asks for the Facebook account
     if (/portfolio|website|personal (site|url|page)|other (url|link|website)/.test(d)) return a.website;
     if (/preferred|middle|nick ?name/.test(d)) return undefined;
     if (/first[\s_-]*name|given[\s_-]*name|\bfname\b|firstname/.test(d)) return a.firstName;
@@ -562,6 +616,10 @@
    * word them differently); a secondary language is left empty.
    */
   function fixedAnswer(d) {
+    const clearance = clearanceAnswer(d);
+    if (clearance) return clearance;
+    // Name suffix (Workday's "Suffix" list: Jr, Sr, II, III…): Sr. Before the name rules: "Name Suffix" holds "name".
+    if (/\bsuffix\b/.test(d) && !/\bprefix\b/.test(d)) return ['Sr', 'Sr.', 'Senior'];
     // GPA: 3.8 (a list of ranges: the one holding it). A minimum GPA asked as yes / no is not this.
     if (/\bgpa\b|grade point average/.test(d) && !/(minimum|at least|above|over|or higher|or above)\b/.test(d)) {
       return ['3.8', '3.8/4.0', '3.80', '3.75 - 4.0', '3.7 - 4.0', '3.6 - 4.0', '3.5 - 4.0', '3.5-4.0', '3.50 - 4.00', '3.5 and above', '3.5+', 'Above 3.5', '3.5 or higher'];
@@ -588,6 +646,24 @@
       return ['U.S. Citizen', 'US Citizen', 'United States Citizen', 'Citizen of the United States', 'Yes'];
     }
     return undefined;
+  }
+
+  /**
+   * US Government security clearance: the applicant holds an active **Secret** clearance (not Top Secret).
+   * "Please specify what level of clearance you hold", a "Clearance level" field or list: Secret. "Do you
+   * hold an active security clearance?", "Are you able to obtain one?": Yes. A question about Top Secret,
+   * TS/SCI or a polygraph alone (Secret not among its words) is left to ChatGPT, which knows it is Secret.
+   */
+  const CLEARANCE_LEVEL = ['Secret', 'Secret Clearance', 'Active Secret', 'Secret (Active)', 'DoD Secret', 'Yes'];
+  const CLEARANCE_YES_NO = /^(do|does|are|have|has|will|would|can|could|is|were)\b|\b(do|are|have|will|would|can|could) you\b/;
+  const CLEARANCE_WHICH = /\blevel\b|\bwhich\b|\bwhat (type|kind|is|clearance)\b|\bspecify\b|\b(type|kind) of\b|\blist\b|\bdescribe\b|\bindicate\b/;
+  function clearanceAnswer(d) {
+    if (!/\bclearances?\b/.test(d)) return undefined;
+    if (!/securit|government|federal|secret|public trust|\bdod\b|\bts ?\/ ?sci\b|polygraph|clearance (level|status|type)/.test(d)) return undefined;
+    const namesSecret = /\bsecret\b/.test(d.replace(/\btop[\s-]+secret\b/g, ' ')) || /public trust/.test(d);
+    if (/top[\s-]+secret|\bts ?\/ ?sci\b|polygraph/.test(d) && !namesSecret) return undefined;
+    if (CLEARANCE_YES_NO.test(d) && !CLEARANCE_WHICH.test(d)) return ['Yes'];
+    return CLEARANCE_LEVEL;
   }
 
   /** The applicant's time zone: Millbrae, California, in the words time zone lists use. */
@@ -620,6 +696,13 @@
 
   /** Questions with a fixed answer for this applicant, which "I don't wish to answer" never overrides. */
   function ruleAnswer(d, a) {
+    // "Are you over the age of 18 years old?", "at least 18 years of age?", "18 or older?", "21+?", "of legal
+    // working age?": Yes (the applicant is 30-39). "Are you under 18?": No. First: a hint after it ("if under 18
+    // you need a work permit") must not reach the work-permit rule. Not "18 years of experience".
+    if (AGE_LIMIT.test(d)) {
+      if (/\bunder\b|\byounger\b|\bbelow\b|less than|\bminor\b/.test(d) && !/\bover\b|at least|\bolder\b|or above|or more|\+/.test(d)) return ['No'];
+      return ['Yes', 'Yes, I am 18 or older', 'Yes, I am over 18', 'I am 18 or older', '18 or older', 'Over 18'];
+    }
     // Sponsorship. "Are you (legally allowed / authorized / able) to work … without (the need for) sponsorship?": Yes.
     // "Will you require sponsorship?": No, even with a hint after it ("select No if you can work without sponsorship").
     if (/sponsor/.test(d)) {
@@ -660,6 +743,13 @@
     }
     if (/transgender|\btrans\b/.test(d)) return ['No', 'No, I do not identify as transgender', 'Not transgender', 'Cisgender'];
     if (/lgbt/.test(d)) return 'No';
+    // The applicant never worked for the company applied to, knows nobody there, and was not referred: No.
+    // (After the communities rule: its options can say "Working parent", "Family member of a veteran".)
+    if (FORMER_EMPLOYEE.test(d) && !NOT_THIS_COMPANY.test(d)) return ['No', 'No, I have not', 'No, I have never worked here', 'Never'];
+    if (KNOWS_SOMEONE.test(d)) return ['No', 'None', 'No, I do not', 'Not applicable', 'N/A'];
+    if (/\b(were|are|have) you (been )?(being )?referred\b|\breferred by (an? |any )?(current |existing )?(employee|staff|team member|friend|someone)|employee referral\b/.test(d) && !/\bname\b|e-?mail|who referred/.test(d)) {
+      return ['No', 'No, I was not referred'];
+    }
     const fixed = fixedAnswer(d);
     if (fixed) return fixed;
     // A U.S. citizen (fixedAnswer): always authorised to work. "What is the source of your right to work?"
@@ -695,8 +785,9 @@
     // The last answer serves "Are you Hispanic or Latino?" (Yes / No).
     if (/hispanic|latin/.test(v)) return ['Hispanic or Latino', 'Hispanic/Latino', 'Hispanic', 'Latino', 'Latinx', 'Yes'];
     const words = {
-      // South Asian first where a form splits Asian up (East / South / Southeast).
-      asian: ['South Asian', 'Asian (Not Hispanic or Latino)', 'Asian'],
+      // South Asian first where a form splits Asian up (East / South / Southeast). Workday's list words it
+      // "Asian (United States of America)".
+      asian: ['South Asian', 'Asian (Not Hispanic or Latino)', 'Asian (United States of America)', 'Asian'],
       white: ['White', 'Caucasian'],
       black: ['Black or African American', 'Black', 'African American'],
       'american indian': ['American Indian or Alaska Native', 'American Indian', 'Native American'],
@@ -749,8 +840,9 @@
     };
     add(/\bgender\b|\bsex\b/, genderAnswers(a.gender));
     add(/\brace\b|ethnic|hispanic|latin[oax]/, raceAnswers(a.ethnicity));
-    add(/veteran/, veteranAnswers(a.veteranStatus));
-    add(/disabilit/, disabilityAnswers(a.disabilityStatus));
+    // Spelt as sites spell it too: "Vetaran Status", "Veteren", "Military status"; "Disabilty".
+    add(/\bvet[aei]r[aei]ns?\b|veteran|military (status|service|veteran)|armed forces|protected vet/, veteranAnswers(a.veteranStatus));
+    add(/disabi?li?t|disabled\b/, disabilityAnswers(a.disabilityStatus));
     // A list of countries without the United States (a job abroad) has "Other"; its "please specify" box gets the country.
     // "Place of Residence" is the country too, where its list is of countries.
     add(/country|place of residence/, a.country ? [a.country, 'United States of America', 'USA', 'Other'] : []);
@@ -788,9 +880,27 @@
     return null;
   }
 
+  /** An option saying the applicant is a U.S. citizen: "Yes, US Citizen", "No, I am a U.S. citizen", "United States Citizen". */
+  const US_CITIZEN_OPTION = /\b(u\.? ?s\.? ?a?\.?|usa|united states( of america)?|american) citizen|\bcitizen of the (u\.? ?s\.? ?a?\.?|usa|united states)\b/;
+  const NOT_CITIZEN_OPTION = /\b(not|non|no longer)[\s-]+(a |an )?((u\.? ?s\.? ?a?\.?|usa|united states|american)[\s-]+)?citizen|\bdual\b|other than/;
+
+  /**
+   * A drop-down's question: its own label ("Are you legally authorized to work in the United States?"), with
+   * its name and id; everything around it only when it has no label. Its own label first: the text around a
+   * drop-down can run into the next question ("…require sponsorship?"), whose rule would answer this one.
+   */
+  function selectQuestion(el) {
+    const own = norm(clean(labelOf(el)) || '');
+    return own.length > 3 ? norm([own, el.name, el.id].filter(Boolean).join(' | ')) : describe(el);
+  }
+
   /** The option the rules choose: a fixed answer, else the Profile's (gender, race…), else "I don't wish to answer". */
   function choose(question, options, a) {
     const list = usable(options);
+    // A U.S. citizen: an option that says so answers whatever the question says — work authorisation ("Yes, US
+    // Citizen", not "Yes, Green Card" or "No"), sponsorship ("No, I am a U.S. citizen"), citizenship status.
+    const citizen = list.find((o) => US_CITIZEN_OPTION.test(o.text) && !NOT_CITIZEN_OPTION.test(o.text));
+    if (citizen) return citizen;
     if (SOURCE.test(question)) {
       for (const board of JOB_BOARDS) {
         const option = list.find((o) => board.test(o.text));
@@ -800,9 +910,19 @@
     return (
       pickAny(list, ruleAnswer(question, a)) ||
       pickAny(list, profileAnswer(question, a)) ||
+      fromOptions(list, a) ||
       list.find((o) => DECLINE.test(o.text)) ||
       null
     );
+  }
+
+  /**
+   * A question that does not say what it asks ("Please check one of the boxes below:"), whose options do
+   * ("No, I do not have a disability and have not had one in the past"): the Profile's answer for what the
+   * options are about (disability: No; veteran: not a veteran…), before "I do not want to answer".
+   */
+  function fromOptions(list, a) {
+    return pickAny(list, profileAnswer(list.map((o) => o.text).join(' | '), a));
   }
 
   /** A "select all that apply" group the Profile answers (race), else its "I don't wish to answer". */
@@ -810,7 +930,11 @@
     const options = choicesOf(group.members);
     const question = norm(questionAround(group.key, group.members));
     return (
-      pickAny(options, ruleAnswer(question, a)) || pickAny(options, profileAnswer(question, a)) || options.find((o) => DECLINE.test(o.text)) || null
+      pickAny(options, ruleAnswer(question, a)) ||
+      pickAny(options, profileAnswer(question, a)) ||
+      fromOptions(usable(options), a) ||
+      options.find((o) => DECLINE.test(o.text)) ||
+      null
     );
   }
 
@@ -874,7 +998,7 @@
 
   function attach(input, file) {
     const transfer = new DataTransfer();
-    transfer.items.add(base64File(file, 'application/pdf'));
+    transfer.items.add(base64File(file, file.type || 'application/pdf'));
     input.files = transfer.files;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -889,16 +1013,54 @@
   const UPLOAD_BUTTON =
     /^(my computer|computer|this (computer|device)|from (my |your )?(computer|device)|local (file|drive|device)|device|upload( (a |your )?(file|resume|cv|cover letter|document))?|browse( files)?|choose (a )?file|select (a )?file|attach( (a )?(file|resume|cv|cover letter))?|add (a )?file|drop or select.*|select or drop.*|click to upload.*)$/;
   const CLOUD = /google drive|dropbox|onedrive|one drive|box\.com|icloud|linkedin|indeed|paste/;
+  /**
+   * A drop area's words, a size limit or file types after them: "Choose a file or drop it here · 10MB size
+   * limit", "Upload a file or drag and drop", "Drag and drop your resume here", "Drop files here or browse",
+   * "Drop or select (.doc / .docx / .pdf)" (a dashed box under "Résumé*").
+   */
+  const DROP_ZONE =
+    /^((choose|select|browse( for)?|upload|attach|add|click to upload)( (a|an|your|the))? ?(files?|resume|cv|documents?)?( to upload)?,? or (drag( and| &| n)? )?drop\b|(drag( and| &| n)? )?drop (a |an |your |the )?(files?|resume|cv|it|them|documents?)( to upload)? here\b|drag (and|&) drop\b|drop ((a|an|your|the) )?((files?|r[eé]sum[eé]|cv|documents?) )?or (select|browse|choose|upload|click)\b)/;
 
-  /** Which file a button or box is for, from the nearest words before it: "Cover letter…" or "…your resume…". */
+  /**
+   * A drop area for `kind` with no file box or button of its own to press: the innermost element holding its
+   * words (a click or a drop there reaches the area's own handlers, bubbling up). null when there is none.
+   */
+  function dropZoneFor(kind) {
+    const zones = Array.from(document.querySelectorAll('div, section, label, p, span, a, button, [role=button]')).filter((el) => {
+      if ((el.textContent || '').length > 400 || !visible(el) || inChrome(el)) return false;
+      const text = norm(el.innerText || '').replace(/^[^a-z0-9]+/, '');
+      return text.length <= 160 && DROP_ZONE.test(text) && !CLOUD.test(text);
+    });
+    const inner = zones.filter((zone) => !zones.some((other) => other !== zone && zone.contains(other)));
+    return inner.find((zone) => fileKindBefore(zone) === kind) ?? null;
+  }
+
+  /** A Resume file box's title: "Resume", "Résumé" (norm() keeps accents; also e + U+0301), "CV", "Curriculum vitae". */
+  const RESUME_FILE = /r[eé]́?sum[eé]|\bcv\b|curriculum/;
+  /** A photo of the applicant: "Photo", "Profile picture", "Headshot". */
+  const PHOTO_BOX = /\bphoto(graph)?s?\b|\bpictures?\b|\bhead ?shots?\b|\bprofile (image|pic)\b|\bavatar\b|\bselfie\b|\bportrait\b/;
+  /** Not the applicant's photo: an ID ("Photo ID"), a licence, a passport, a document, the Resume or cover letter. */
+  const NOT_PHOTO = /\bid\b|identification|identity|licen[cs]e|passport|document|r[eé]́?sum[eé]|\bcv\b|curriculum|cover/;
+
+  /** A file box for the applicant's photo: titled so, or taking images only (accept="image/*", ".jpg,.png"). */
+  function isPhotoBox(el, title = fileTitle(el)) {
+    if (NOT_PHOTO.test(title)) return false;
+    if (PHOTO_BOX.test(title)) return true;
+    const accept = (el.getAttribute('accept') || '').toLowerCase();
+    return !!accept && /image|\.jpe?g|\.png|\.gif|\.webp|\.heic/.test(accept) && !/pdf|\.docx?|\.txt|\.rtf|\.odt|application/.test(accept);
+  }
+
+  /** Which file a button or box is for, from the nearest words before it: "Cover letter…", "…your resume…", "Photo". */
   function fileKindBefore(el) {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     walker.currentNode = el;
     for (let i = 0; i < 80 && walker.previousNode(); i += 1) {
       const text = norm(walker.currentNode.nodeValue);
       if (!text || el.contains(walker.currentNode)) continue;
+      // A short title only ("Profile photo *"): a long text naming photos is an instruction, not this box's title.
+      if (text.length <= 60 && PHOTO_BOX.test(text) && !NOT_PHOTO.test(text)) return 'photo';
       if (/cover/.test(text)) return 'coverLetter';
-      if (/resume|\bcv\b|curriculum/.test(text)) return 'resume';
+      if (RESUME_FILE.test(text)) return 'resume'; // "Résumé*" over a "Drop or select" box too
     }
     return null;
   }
@@ -910,12 +1072,14 @@
    * (data-romva-upload="resume" | "coverLetter"), for the extension to press.
    */
   function uploadFiles(data) {
-    const out = { resume: false, coverLetter: false, buttons: [] };
+    const out = { resume: false, coverLetter: false, photo: false, buttons: [] };
     for (const el of Array.from(document.querySelectorAll('input[type=file]')).filter((i) => !i.disabled)) {
       const title = fileTitle(el);
-      const kind = /cover/.test(title)
+      const kind = isPhotoBox(el, title)
+        ? 'photo'
+        : /cover/.test(title)
         ? 'coverLetter'
-        : /resume|\bcv\b|curriculum/.test(title)
+        : RESUME_FILE.test(title)
           ? 'resume'
           : fileKindBefore(el) ?? (out.resume ? null : 'resume');
       const file = kind && data[kind];
@@ -949,20 +1113,23 @@
       out.pasted.push(kind);
     }
     for (const el of document.querySelectorAll('[data-romva-upload]')) el.removeAttribute('data-romva-upload');
-    for (const kind of ['resume', 'coverLetter']) {
+    for (const kind of ['resume', 'coverLetter', 'photo']) {
       if (out[kind] || !data[kind]) continue;
-      const button = Array.from(document.querySelectorAll('button, a, [role=button], label, [tabindex]')).find((b) => {
-        const text = norm(b.innerText || b.getAttribute('aria-label') || '').replace(/^[^a-z0-9]+/, ''); // "📂 My Computer"
-        return visible(b) && text.length <= 60 && UPLOAD_BUTTON.test(text) && !CLOUD.test(text) && !inChrome(b) && fileKindBefore(b) === kind;
-      });
+      const button =
+        Array.from(document.querySelectorAll('button, a, [role=button], label, [tabindex]')).find((b) => {
+          const text = norm(b.innerText || b.getAttribute('aria-label') || '').replace(/^[^a-z0-9]+/, ''); // "📂 My Computer"
+          return visible(b) && text.length <= 60 && UPLOAD_BUTTON.test(text) && !CLOUD.test(text) && !inChrome(b) && fileKindBefore(b) === kind;
+        }) ||
+        // "Choose a file or drop it here": pressed like a button, and the file dropped on it if that opens nothing.
+        dropZoneFor(kind);
       if (button) {
         button.setAttribute('data-romva-upload', kind);
         out.buttons.push(kind);
       }
     }
-    if (out.resume || out.coverLetter) {
+    if (out.resume || out.coverLetter || out.photo) {
       view.form = true;
-      view.files += Number(out.resume) + Number(out.coverLetter);
+      view.files += Number(out.resume) + Number(out.coverLetter) + Number(out.photo);
     }
     return out;
   }
@@ -1129,6 +1296,8 @@
       return PLACEHOLDER.test(text) ? '' : text;
     }
     if (el.tagName === 'INPUT') return norm(el.value);
+    // Radix / shadcn lists mark the empty state themselves ("Gender ▾" shows its placeholder, not a choice).
+    if (el.hasAttribute('data-placeholder') || el.querySelector('[data-placeholder]')) return '';
     const text = norm(el.innerText);
     return PLACEHOLDER.test(text) ? '' : text;
   }
@@ -1188,6 +1357,15 @@
       const found = comboOptionEls(el, before);
       if (found.length) return found;
     }
+    // A list that opens on the press, not the click (Radix, shadcn, Material UI): pressed as a mouse does.
+    if (el.tagName !== 'INPUT' && el.getAttribute('aria-expanded') !== 'true') {
+      press(el);
+      for (let i = 0; i < 8; i += 1) {
+        await wait(100);
+        const found = comboOptionEls(el, before);
+        if (found.length) return found;
+      }
+    }
     key(el.tagName === 'INPUT' ? el : el.querySelector('input') || el, 'ArrowDown', 40);
     for (let i = 0; i < 8; i += 1) {
       await wait(100);
@@ -1198,8 +1376,17 @@
   }
 
   function comboClose(el) {
-    key(el.tagName === 'INPUT' ? el : el.querySelector('input') || el, 'Escape', 27);
+    const target = el.tagName === 'INPUT' ? el : el.querySelector('input') || el;
+    key(target, 'Escape', 27);
     if (el.tagName === 'INPUT') el.blur();
+    // Still open (a list that does not close on Escape): closed as a click elsewhere on the page closes it.
+    if (el.getAttribute('aria-expanded') === 'true' || target.getAttribute('aria-expanded') === 'true') {
+      target.blur?.();
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+        const Event = type.startsWith('pointer') && typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+        document.body.dispatchEvent(new Event(type, { bubbles: true, cancelable: true, view: window, button: 0 }));
+      }
+    }
   }
 
   /** A whole mouse click on `el`: press, release, click (some lists act on the press, some on the click). */
@@ -1210,12 +1397,34 @@
     }
   }
 
+  /**
+   * A long list draws only the options in view (Workday's State list shows Alabama… and draws California
+   * only when scrolled to it): scrolled down, a screenful at a time, until `answer` is drawn. null at its end.
+   */
+  async function scrollToOption(options, answer) {
+    let box = options[0]?.parentElement;
+    while (box && box !== document.body) {
+      if (box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY)) break;
+      box = box.parentElement;
+    }
+    if (!box || box === document.body) return null;
+    for (let i = 0; i < 60 && box.scrollTop + box.clientHeight < box.scrollHeight - 2; i += 1) {
+      box.scrollTop += Math.max(30, box.clientHeight - 30);
+      await wait(80);
+      const drawn = Array.from(box.querySelectorAll('[role=option]')).filter(visible);
+      const option = pick(drawn.map((o) => ({ el: o, text: norm(o.innerText) })), answer);
+      if (option) return option;
+    }
+    return null;
+  }
+
   async function comboChoose(el, answer) {
     const options = await comboOpen(el);
-    const option = pick(
+    let option = pick(
       options.map((o) => ({ el: o, text: norm(o.innerText) })),
       answer,
     );
+    if (!option && options.length >= 6) option = await scrollToOption(options, answer);
     if (!option) {
       comboClose(el);
       return false;
@@ -1238,6 +1447,7 @@
 
   const comboSeen = new WeakMap(); // drop-down → its options, read once
   const comboEmpty = new WeakMap(); // drop-down → times it opened with no options
+  const deepTried = new WeakSet(); // long drop-downs searched past the options drawn, once
 
   // ---- Questions for ChatGPT ----
 
@@ -1301,7 +1511,9 @@
       if (!visible(el) || el.readOnly || isCombo(el) || isSearch(el) || inChrome(el) || String(el.value || '').trim()) continue;
       if (datesDone.has(el) || locationsDone.has(el)) continue; // a start date / location being picked
       const label = labelOf(el);
-      const question = clean(label);
+      // A past job's box names its entry ("Work Experience 2: Company"): ChatGPT answers from that job on the Resume.
+      const section = el.tagName === 'INPUT' ? workSection(el) : null;
+      const question = clean(label) && section ? `${section}: ${clean(label)}` : clean(label);
       if (!question) continue;
       const required = isRequired(el, label);
       const asked = norm(question);
@@ -1366,7 +1578,7 @@
       if (!shown(el) || inChrome(el) || (el.value && el.selectedIndex > 0)) continue;
       const options = usable(optionsOf(el));
       if (!options.length) continue;
-      const local = choose(describe(el), options, a);
+      const local = choose(selectQuestion(el), options, a);
       if (local) {
         selectOption(el, local);
         settled += 1;
@@ -1462,7 +1674,9 @@
       }
       const list = usable(options);
       const label = labelOf(el);
-      const question = clean(label);
+      // A past job's list names its entry ("Work Experience 1: Start date month"): ChatGPT answers from that job.
+      const section = workSection(el);
+      const question = clean(label) && section ? `${section}: ${clean(label)}` : clean(label);
       if (!list.length) {
         // Search-as-you-type: nothing to choose from until something is typed. "Place of Residence" gets
         // United States typed and picked; any other one is answered by ChatGPT, typed and picked the same way.
@@ -1482,6 +1696,21 @@
       if (local) {
         if (await oneAtATime(() => comboChoose(el, local.label))) settled += 1;
         continue;
+      }
+      // Not among the options drawn: a long list draws only those in view (Workday's State list). The rules' or
+      // the Profile's answer (State: California) is looked for further down it, once.
+      const wanted = [...[].concat(ruleAnswer(norm(question), a) ?? []), ...profileAnswer(norm(question), a)].slice(0, 4);
+      if (wanted.length && list.length >= 6 && !deepTried.has(el)) {
+        deepTried.add(el);
+        let chosen = false;
+        for (const answer of wanted) {
+          chosen = await oneAtATime(() => comboChoose(el, answer));
+          if (chosen) break;
+        }
+        if (chosen) {
+          settled += 1;
+          continue;
+        }
       }
       if (!question || list.length > MAX_OPTIONS) continue;
       register(el, { kind: 'one', via: 'combo', el, options: list, question, required: isRequired(el, label) }, found);
@@ -1704,7 +1933,25 @@
     /start[\s-]?date|when (can|could|would) you (start|begin|join)|earliest (start|date|availability|possible)|availab(le|ility) to (start|begin|join)|date (you )?(can|could) (start|begin|join)|ideal start|desired start|available start|\bavailability\b|when are you available|available (from|date)|date available/;
   /** Availability that is not a start date: interviews, hours, shifts, travel… */
   const NOT_START = /interview|hours|per week|schedule|shift|weekend|evening|night|travel|relocat|on[\s-]?call|overtime|time ?zone|meeting/;
-  const START_DATE = { test: (d) => START_WORDS.test(d) && !NOT_START.test(d) };
+  /** The dates of a past job or school ("Start date month", "Start date year", "End date"): from the Resume. */
+  const PAST_DATES = /\b(month|year)\b|\bend[\s-]?date\b|\bgraduat|\bemployment\b|\bwork (history|experience)\b|\beducation\b/;
+  const START_DATE = { test: (d) => START_WORDS.test(d) && !NOT_START.test(d) && !PAST_DATES.test(d) };
+
+  /**
+   * A box among a past job's or school's dates: in a work-experience entry, or beside "End date" / "Current role" /
+   * "I currently work here". Never given the availability date; ChatGPT gives that job's dates from the Resume.
+   */
+  function inPastDates(el) {
+    if (workSection(el)) return true;
+    let node = el;
+    for (let depth = 0; depth < 4 && node.parentElement && node.parentElement !== document.body; depth += 1) {
+      node = node.parentElement;
+      const text = norm(node.innerText || '');
+      if (text.length > 600) break;
+      if (/\bend[\s-]?date\b|current (role|job|position|employer)|i (currently )?work here|currently (work|employed) here|\bpresent\b|graduation/.test(text)) return true;
+    }
+    return false;
+  }
   const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
   const pad = (n) => String(n).padStart(2, '0');
 
@@ -1851,10 +2098,18 @@
   const EEO = { gender: 'Male', ethnicity: 'Asian', disabilityStatus: 'No, I do not have a disability', veteranStatus: 'I am not a veteran' };
   /** The applicant's current company, fixed whatever the Resume or Profile lists first. */
   const CURRENT_COMPANY = 'Airbnb';
-  /** The applicant's GitHub, portfolio site and X (Twitter) account, fixed whatever the Profile says. */
-  const LINKS = { github: 'https://github.com/jonathan0724', website: 'https://jonathan.dev', twitter: 'https://x.com/jonathanbai' };
+  /** The applicant's LinkedIn, GitHub, portfolio site, X (Twitter) and Facebook accounts, fixed whatever the Profile says. */
+  const LINKS = {
+    linkedin: 'https://www.linkedin.com/in/jonathan-bai-77636676/',
+    github: 'https://github.com/jonathan0724',
+    website: 'https://jonathan.dev',
+    twitter: 'https://twitter.com/jonathanbai',
+    facebook: 'https://www.facebook.com/jonathanbai',
+  };
   /** A field asking for the X / Twitter account ("Twitter URL", "X profile", "x.com handle"). */
   const TWITTER = /twitter|\bx\.com\b|\bx[\s_-]*(\(formerly twitter\)[\s_-]*)?(profile|account|handle|url|link|username)\b/;
+  /** A field asking for the Facebook account ("Facebook", "Facebook profile URL", "FB profile"). */
+  const FACEBOOK = /facebook|\bfb\.com\b|\bfb[\s_-]*(profile|account|page|url|link|username)\b/;
   const atHome = (a) => ({
     ...a,
     ...HOME,
@@ -1881,6 +2136,32 @@
     if (/relocat|willing/.test(own)) return false;
     return WHERE_YOU_ARE.test(own) || (LOCATION.test(own) && !NOT_LOCATION.test(own));
   };
+
+  /** Where a past job was, in a "Work Experience" entry's Location box (empty ones only). */
+  const WORK_LOCATION = 'Millbrae, CA, USA';
+  /** A heading that starts a work-experience entry: "Work Experience 2", "Employment History", "Experience 1". */
+  const WORK_SECTION = /^((work|employment|professional|job|career) )?(experience|history|employment)( history)?( \d{1,2})?$|^(job|position|employer) \d{1,2}$/;
+  /** A heading of any other part of the form: the box is not in a work-experience entry. */
+  const OTHER_SECTION =
+    /^(address|my information|personal (information|details)|contact (information|details)|education( \d{1,2})?|websites?|social network urls?|languages?( \d{1,2})?|skills|certifications?( \d{1,2})?|resume\/cv|resume|voluntary disclosures?|self[\s-]identify|application questions?)$/;
+
+  /**
+   * The work-experience entry a box is in ("Work Experience 2"), from the nearest heading before it; null when
+   * it is anywhere else (the address, education…). Its boxes hold a past job from the Resume: filled when empty
+   * (Location: Millbrae, CA, USA; the rest by ChatGPT, from that job), never changed once they hold something.
+   */
+  function workSection(el) {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    walker.currentNode = el;
+    for (let i = 0; i < 40 && walker.previousNode(); i += 1) {
+      if (el.contains(walker.currentNode)) continue;
+      const text = norm(walker.currentNode.nodeValue).replace(/[\s*:]+$/, '');
+      if (!text || text.length > 40) continue;
+      if (WORK_SECTION.test(text)) return walker.currentNode.nodeValue.trim();
+      if (OTHER_SECTION.test(text)) return null;
+    }
+    return null;
+  }
 
   /** Suggestion lists that are not [role=option] (Lever, Google Places…): their items. */
   function suggestionEls() {
@@ -2109,13 +2390,14 @@
     let resumePlaced = false;
     for (const el of fileInputs) {
       if (attached.has(el) || (el.files && el.files.length)) {
-        resumePlaced ||= !/cover/.test(fileTitle(el));
+        resumePlaced ||= !/cover/.test(fileTitle(el)) && !isPhotoBox(el);
         continue;
       }
       const d = fileTitle(el);
       let file = null;
-      if (/cover/.test(d)) file = data.coverLetter;
-      else if (/resume|\bcv\b|curriculum/.test(d) || !resumePlaced) file = data.resume;
+      if (isPhotoBox(el, d)) file = data.photo; // "Photo", "Headshot", an images-only box: the photo, never the Resume
+      else if (/cover/.test(d)) file = data.coverLetter;
+      else if (RESUME_FILE.test(d) || !resumePlaced) file = data.resume;
       if (file) {
         attach(el, file);
         attached.add(el);
@@ -2158,6 +2440,15 @@
       if (locationsDone.has(el) || !visible(el) || el.readOnly || inChrome(el)) continue;
       if (/millbrae/.test(`${norm(el.value)} ${comboValue(el)}`)) continue;
       if (!isLocation(el)) continue;
+      if (workSection(el)) {
+        // A past job's Location: "Millbrae, CA, USA" when empty; what the site filled in is kept.
+        locationsDone.add(el);
+        if (!norm(el.value) && !isCombo(el)) {
+          setValue(el, WORK_LOCATION);
+          filled += 1;
+        }
+        continue;
+      }
       locationsDone.add(el);
       const tries = (locationTries.get(el) ?? 0) + 1;
       locationTries.set(el, tries);
@@ -2174,6 +2465,7 @@
     for (const el of document.querySelectorAll('input:not([type]), input[type=text], input[type=date], input[type=datetime-local]')) {
       if (datesDone.has(el) || !visible(el) || el.disabled || inChrome(el) || String(el.value || '').trim()) continue;
       if (!START_DATE.test(norm(`${labelOf(el)} ${el.name || ''} ${el.getAttribute('aria-label') || ''}`))) continue;
+      if (inPastDates(el)) continue; // a past job's start date: from the Resume (ChatGPT), never the availability date
       datesDone.add(el);
       void oneAtATime(() => fillStartDate(el)).catch(() => undefined);
       filled += 1;
@@ -2192,6 +2484,15 @@
           void oneAtATime(() => fillCountry(el))
             .catch(() => undefined)
             .then(() => countriesBusy.delete(el));
+          filled += 1;
+        }
+        continue;
+      }
+      // A past job ("Work Experience 2"): not the current company or title. Its Location is Millbrae, CA, USA;
+      // its title and company are that job's on the Resume, written by ChatGPT (questionsPass).
+      if (el.tagName === 'INPUT' && workSection(el)) {
+        if (/\blocation\b|\bcity\b/.test(norm(clean(labelOf(el)) || ''))) {
+          setValue(el, WORK_LOCATION);
           filled += 1;
         }
         continue;
@@ -2218,7 +2519,7 @@
       if (!visible(el) || inChrome(el)) continue;
       if (el.value && el.selectedIndex > 0 && !wrongTimeZone(el, el.selectedOptions[0]?.text)) continue;
       timeZonesSet.add(el);
-      const option = choose(describe(el), optionsOf(el), a);
+      const option = choose(selectQuestion(el), optionsOf(el), a);
       if (option) {
         selectOption(el, option);
         filled += 1;

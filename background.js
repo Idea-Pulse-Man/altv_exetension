@@ -238,7 +238,11 @@ async function showStatus(job) {
   }
 }
 
-async function dataFor(bidId, { fresh = false } = {}) {
+async function dataFor(bidId, options) {
+  return withPhoto(await loadData(bidId, options));
+}
+
+async function loadData(bidId, { fresh = false } = {}) {
   const key = `data:${bidId}`;
   if (!fresh) {
     if (dataCache.has(bidId)) return dataCache.get(bidId);
@@ -251,6 +255,31 @@ async function dataFor(bidId, { fresh = false } = {}) {
   const data = await api(`/api/auto-make/apply/${bidId}`);
   dataCache.set(bidId, data);
   await chrome.storage.session.set({ [key]: data }).catch(() => undefined); // too big: kept in memory only
+  return data;
+}
+
+/** The applicant's photo (photo.jpg in the extension, 800×600, ~70 KB) as base64, read once. */
+let photoBase64 = null;
+async function photoData() {
+  if (photoBase64) return photoBase64;
+  try {
+    const bytes = new Uint8Array(await (await fetch(chrome.runtime.getURL('photo.jpg'))).arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    photoBase64 = btoa(binary);
+  } catch {
+    photoBase64 = null;
+  }
+  return photoBase64;
+}
+
+/** The application's data with the photo beside the Resume, for a form that asks for a photo / headshot. */
+async function withPhoto(data) {
+  if (!data || data.photo) return data;
+  const base64 = await photoData();
+  if (!base64) return data;
+  const stem = String(data.applicant?.fullName || 'Photo').trim().replace(/[^\w-]+/g, '_') || 'Photo';
+  data.photo = { name: `${stem}_photo.jpg`, type: 'image/jpeg', base64 };
   return data;
 }
 
@@ -718,14 +747,15 @@ async function pageFrames(tabId) {
  * Runs in the page's own world: presses the "My Computer" / "Upload" button
  * marked for `kind`, and when the site asks for a file (input.click(),
  * showPicker(), showOpenFilePicker()) hands it `file` instead of opening the
- * file picker. True once the site took it.
+ * file picker. A drop area that opens nothing from script ("Choose a file or
+ * drop it here") gets the file dropped on it instead. True once the site took it.
  */
 function pressUploadButton(kind, file) {
   return new Promise((resolve) => {
     const button = document.querySelector(`[data-romva-upload="${kind}"]`);
     if (!button) return resolve(false);
     const bytes = Uint8Array.from(atob(file.base64), (c) => c.charCodeAt(0));
-    const picked = new File([bytes], file.name, { type: 'application/pdf' });
+    const picked = new File([bytes], file.name, { type: file.type || 'application/pdf' });
     const proto = HTMLInputElement.prototype;
     const original = { click: proto.click, showPicker: proto.showPicker, open: window.showOpenFilePicker };
     let done = false;
@@ -765,14 +795,28 @@ function pressUploadButton(kind, file) {
       return [{ kind: 'file', name: picked.name, getFile: async () => picked }];
     };
     const before = new Set(document.querySelectorAll('input[type=file]'));
+    const wordsBefore = button.innerText;
     button.click();
-    // A file box the button only shows (not opened from script): given the file as it appears.
     setTimeout(() => {
       if (done) return;
+      // A file box the button only shows (not opened from script): given the file as it appears.
       const shown = Array.from(document.querySelectorAll('input[type=file]')).find((i) => !before.has(i) && !i.disabled);
-      if (shown) give(shown);
-      else finish(false);
-    }, 2500);
+      if (shown) return give(shown);
+      // A drop area that opened nothing ("Choose a file or drop it here"): the file dropped on it, as a drag
+      // from the desktop does. The drop bubbles up to the area's own handlers.
+      const transfer = new DataTransfer();
+      transfer.items.add(picked);
+      for (const type of ['dragenter', 'dragover', 'drop']) {
+        button.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer: transfer }));
+      }
+      // Taken when the page now names the file, or the area changed (replaced, or showing the upload).
+      setTimeout(() => {
+        if (done) return;
+        const stem = file.name.replace(/\.[a-z0-9]+$/i, '').toLowerCase().slice(0, 12);
+        const named = (document.body.innerText || '').toLowerCase().includes(stem);
+        finish(named || !button.isConnected || button.innerText !== wordsBefore);
+      }, 1500);
+    }, 1500);
   });
 }
 
@@ -794,6 +838,7 @@ async function onUploadKey(tab) {
     coverLetter: data.coverLetter ?? null,
     resumeText: data.resumeText ?? '',
     coverLetterText: data.coverLetterText ?? '',
+    photo: data.photo ?? null, // a "Photo" / "Headshot" upload gets it
     applicant: data.applicant ?? {},
   };
   if (!files.resume && !files.coverLetter && !files.resumeText) return notice(tab.id, `romva.space has no Resume or cover letter for ${job.company} yet.`);
@@ -805,15 +850,16 @@ async function onUploadKey(tab) {
       ),
     ),
   );
-  const done = { resume: false, coverLetter: false };
+  const done = { resume: false, coverLetter: false, photo: false };
   const pasted = new Set();
   for (const x of results) {
     done.resume ||= !!x?.r?.resume;
     done.coverLetter ||= !!x?.r?.coverLetter;
+    done.photo ||= !!x?.r?.photo;
     for (const kind of x?.r?.pasted ?? []) pasted.add(kind);
   }
   // No file box for it yet: its "My Computer" / "Upload" button pressed, and the file handed over.
-  for (const kind of ['resume', 'coverLetter']) {
+  for (const kind of ['resume', 'coverLetter', 'photo']) {
     if (done[kind] || !files[kind]) continue;
     for (const x of results) {
       if (!x?.r?.buttons?.includes(kind)) continue;
@@ -827,8 +873,8 @@ async function onUploadKey(tab) {
       }
     }
   }
-  const name = (kind) => (kind === 'resume' ? 'Resume' : 'cover letter');
-  const attachedKinds = ['resume', 'coverLetter'].filter((k) => done[k] && !pasted.has(k)).map(name);
+  const name = (kind) => ({ resume: 'Resume', coverLetter: 'cover letter', photo: 'photo' })[kind];
+  const attachedKinds = ['resume', 'coverLetter', 'photo'].filter((k) => done[k] && !pasted.has(k)).map(name);
   const pastedKinds = [...pasted].map(name);
   const put = [...attachedKinds, ...pastedKinds];
   const missed = [files.resume && !done.resume && 'Resume', files.coverLetter && !done.coverLetter && 'cover letter'].filter(Boolean);
