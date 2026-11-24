@@ -1200,6 +1200,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'apply-one':
       applyOne(message.bidId, sender.tab).then(sendResponse, (error) => sendResponse({ ok: false, error: error.message }));
       return true; // answered later
+    case 'apply-from-app': // the romva hub desktop app's Apply / "Apply to all" (site-bridge.js)
+      void (async () => {
+        for (const bidId of message.bidIds ?? []) {
+          const result = await applyOne(bidId, sender.tab).catch((error) => ({ ok: false, error: error.message }));
+          if (!result?.ok) await note(`Could not open an application from the desktop app: ${result?.error ?? 'unknown error'}`);
+        }
+        if (sender.tab?.id) await chrome.tabs.remove(sender.tab.id).catch(() => undefined);
+      })();
+      break;
     case 'chatgpt-answer':
     case 'chatgpt-error':
       void onAnswer(message, sender);

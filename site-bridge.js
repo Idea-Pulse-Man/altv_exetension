@@ -29,3 +29,19 @@ window.addEventListener('message', (event) => {
     answer({ ok: false, error: 'The extension was updated. Refresh this page and try again.' });
   }
 });
+
+// The romva hub desktop app's Apply button: it opens
+// `<romva.space>/applications#romva-apply=<bidId>,<bidId>…` in Chrome. Each job
+// opens in its own tab and is filled as from the site's Apply button; this
+// helper tab then closes.
+(() => {
+  const match = /[#&]romva-apply=([0-9a-f,-]+)/i.exec(window.location.hash);
+  if (!match) return;
+  const bidIds = match[1].split(',').filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  if (bidIds.length === 0) return;
+  try {
+    chrome.runtime.sendMessage({ type: 'apply-from-app', bidIds });
+  } catch {
+    // The extension was reloaded meanwhile: nothing to do from this tab.
+  }
+})();
