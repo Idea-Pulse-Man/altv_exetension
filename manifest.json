@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Romva Apply (Alt+V)",
-  "version": "3.5.7",
+  "version": "3.5.8",
   "description": "The Apply button on romva.space opens the job and fills in its application form from your Profile and ChatGPT. On sign-in sites, sign in yourself and press Alt+V. You submit.",
   "permissions": [
     "alarms",
@@ -55,7 +55,19 @@
     }
   },
   "action": {
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    },
     "default_title": "Romva Apply (Alt+V)",
     "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
   }
 }
