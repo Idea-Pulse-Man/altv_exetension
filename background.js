@@ -1238,6 +1238,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         await save();
       });
       break;
+    case 'forget-all-waiting': // the dashboard's "Forget all"
+      void loaded.then(async () => {
+        for (const bidId of Object.keys(parked)) {
+          delete parked[bidId];
+          await dropData(bidId);
+        }
+        await save();
+      });
+      break;
   }
   // Every message is answered, so the sender's promise never fails with "the message port closed".
   sendResponse({ ok: true });

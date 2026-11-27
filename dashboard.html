@@ -26,7 +26,7 @@
     .pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-size: 12px; }
     .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
     .dot.ok { background: var(--green); } .dot.warn { background: var(--amber); } .dot.err { background: var(--red); } .dot.busy { background: var(--blue); }
-    .grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; align-items: start; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 18px; align-items: start; }
     @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
     .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
     .card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
@@ -68,8 +68,13 @@
     ul.list li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
     ul.list li:last-child { border-bottom: 0; }
     ul.list li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    ul.list li > span:first-child { min-width: 0; flex: 1; }
+    .scroll { max-height: 280px; overflow: auto; padding-right: 4px; }
+    .log-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .log-head h3 { margin-bottom: 8px; }
+    .count { font-weight: 400; text-transform: none; letter-spacing: 0; }
     .events li { font-size: 13px; }
-    .events li.err span { color: var(--red); } .events li.warn span { color: var(--amber); }
+    .events li.err span { color: var(--red); } .events li.warn span { color: var(--amber); } .events li.ok span { color: var(--green); }
     .wide { margin-top: 18px; }
     .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     @media (max-width: 700px) { .settings { grid-template-columns: 1fr; } }
@@ -135,6 +140,9 @@
         <button class="danger" id="stop">Stop</button>
         <span class="msg muted" id="resumeMsg"></span>
       </div>
+
+      <div class="log-head"><h3>Log</h3><button class="link" id="clearResumeLog">Clear</button></div>
+      <ul class="list events scroll" id="resumeLog"></ul>
     </section>
 
     <!-- Apply -->
@@ -154,21 +162,22 @@
 
       <h3>Filling now</h3>
       <ul class="list" id="open"></ul>
-      <h3>Waiting for you to sign in</h3>
-      <ul class="list" id="waiting"></ul>
+      <div class="log-head">
+        <h3>Waiting for you to sign in <span class="count muted" id="waitCount"></span></h3>
+        <button class="link" id="forgetAll">Forget all</button>
+      </div>
+      <ul class="list scroll" id="waiting"></ul>
       <div class="muted" style="font-size:12px;margin-top:6px">Sign in on the job's tab, go to the form, then press <kbd id="shortcut">…</kbd>.</div>
       <div class="actions">
         <button class="link" id="shortcuts">Change the keys</button>
       </div>
       <h3>Auto apply</h3>
       <div class="muted">Coming next: Apply works through your Ready applications by itself.</div>
+
+      <div class="log-head"><h3>Log</h3><button class="link" id="clearApplyLog">Clear</button></div>
+      <ul class="list events scroll" id="applyLog"></ul>
     </section>
   </div>
-
-  <section class="card wide">
-    <h3 style="margin-top:0">Recent</h3>
-    <ul class="list events" id="events"></ul>
-  </section>
 
   <section class="card wide">
     <h3 style="margin-top:0">Settings</h3>

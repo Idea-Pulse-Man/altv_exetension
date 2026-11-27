@@ -86,11 +86,11 @@ async function setState(changes) {
   return maker;
 }
 
-/** What the popup lists (shared with background.js's events). */
+/** The Resume maker's own log (the dashboard's Resume card), newest first; Apply's is background.js's "events". */
 async function note(text, kind = 'info') {
-  const { events = [] } = await chrome.storage.local.get('events');
-  events.unshift({ at: Date.now(), text: `Resume maker: ${text}`, kind });
-  await chrome.storage.local.set({ events: events.slice(0, 40) });
+  const { makerEvents = [] } = await chrome.storage.local.get('makerEvents');
+  makerEvents.unshift({ at: Date.now(), text, kind });
+  await chrome.storage.local.set({ makerEvents: makerEvents.slice(0, 80) });
 }
 
 function chatUrl(task) {
@@ -229,7 +229,11 @@ async function finish(taskId, { answer, error, unavailable = false }) {
   await closeTab(now.tabId);
   await setState({ taskId: null, tabId: null, pauses: 0, pausedUntil: 0, last, waiting: null });
   title(answer !== undefined ? `#${now.number} ${now.company} — ${stepName(now.step)} handed in` : `failed — ${error}`);
-  if (error) await note(error, 'error');
+  if (error) await note(`#${now.number ?? '?'} ${now.company ?? ''} — ${error}`, 'error');
+  else {
+    const took = Math.max(1, Math.round((Date.now() - (now.startedAt ?? Date.now())) / 60_000));
+    await note(`#${now.number ?? '?'} ${now.company ?? ''} — ${stepName(now.step)} handed in (${took} min)`, 'ok');
+  }
   void poll();
 }
 

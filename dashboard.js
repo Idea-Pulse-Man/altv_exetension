@@ -9,6 +9,7 @@
  *   (PUT /api/auto-make/computers/:worker, with the token) — the same as the
  *   website's and the app's Start window. The Profile is the token's.
  * - Apply: the jobs being filled, and those waiting for a sign-in.
+ * Each card has its own log (Resume: maker.js "makerEvents"; Apply: background.js "events") with Clear.
  */
 
 const DEFAULTS = { apiUrl: 'https://www.romva.space' };
@@ -311,25 +312,37 @@ async function renderApply() {
         )
       : [row('None.')]),
   );
+  $('waitCount').textContent = waiting.length ? `(${waiting.length})` : '';
+  $('forgetAll').hidden = waiting.length < 2;
   $('applyState').textContent = open.length ? `${open.length} filling` : waiting.length ? `${waiting.length} waiting` : 'Ready';
   setDot('applyDot', open.length ? 'busy' : waiting.length ? 'warn' : 'ok');
   const [command] = (await chrome.commands.getAll()).filter((c) => c.name === 'fill-form');
   $('shortcut').textContent = command?.shortcut || 'not set';
 }
 
-async function renderEvents() {
-  const { events = [] } = await chrome.storage.local.get('events');
-  $('events').replaceChildren(
-    ...(events.length
-      ? events.slice(0, 25).map((event) =>
-          el(
-            'li',
-            { class: event.kind === 'error' ? 'err' : event.kind === 'warn' ? 'warn' : '' },
-            el('span', { textContent: `${time(event.at)}  ${event.text}`, title: event.text }),
-          ),
-        )
-      : [row('Nothing yet.')]),
-  );
+// ---------------------------------------------------------------------------- the two logs
+/** Lines the Resume maker wrote into Apply's list before it had its own (3.6.2 and older). */
+const OLD_MAKER = /^Resume maker:\s*/;
+
+const logItems = (entries) =>
+  entries.length
+    ? entries.map((event) =>
+        el(
+          'li',
+          { class: event.kind === 'error' ? 'err' : event.kind === 'warn' ? 'warn' : event.kind === 'ok' ? 'ok' : '' },
+          el('span', { textContent: `${time(event.at)}  ${event.text}`, title: event.text }),
+        ),
+      )
+    : [row('Nothing yet.')];
+
+async function renderLogs() {
+  const { events = [], makerEvents = [] } = await chrome.storage.local.get(['events', 'makerEvents']);
+  const resume = [
+    ...makerEvents,
+    ...events.filter((event) => OLD_MAKER.test(event.text)).map((event) => ({ ...event, text: event.text.replace(OLD_MAKER, '') })),
+  ].sort((a, b) => b.at - a.at);
+  $('resumeLog').replaceChildren(...logItems(resume));
+  $('applyLog').replaceChildren(...logItems(events.filter((event) => !OLD_MAKER.test(event.text))));
 }
 
 // ---------------------------------------------------------------------------- romva.space
@@ -416,6 +429,21 @@ $('startFrom').addEventListener('input', () => {
 $('start').addEventListener('click', () => save(true));
 $('stop').addEventListener('click', () => save(false));
 $('shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));
+$('clearResumeLog').addEventListener('click', async () => {
+  const { events = [] } = await chrome.storage.local.get('events');
+  await chrome.storage.local.set({ makerEvents: [], events: events.filter((event) => !OLD_MAKER.test(event.text)) });
+});
+$('clearApplyLog').addEventListener('click', async () => {
+  const { events = [] } = await chrome.storage.local.get('events');
+  await chrome.storage.local.set({ events: events.filter((event) => OLD_MAKER.test(event.text)) });
+});
+$('forgetAll').addEventListener('click', async () => {
+  const { parked = {} } = await chrome.storage.local.get('parked');
+  const count = Object.keys(parked).length;
+  if (!count || !window.confirm(`Forget all ${count} jobs waiting for a sign-in? Their tabs stay open; Apply on romva.space starts one again.`)) return;
+  await send({ type: 'forget-all-waiting' });
+  setTimeout(renderApply, 400);
+});
 $('token').addEventListener('change', async (event) => {
   await saveSettings({ token: event.target.value.trim() });
   await loadServer();
@@ -427,7 +455,7 @@ $('apiUrl').addEventListener('change', async (event) => {
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.maker) void renderResume();
   if (changes.jobs || changes.parked) void renderApply();
-  if (changes.events) void renderEvents();
+  if (changes.events || changes.makerEvents) void renderLogs();
 });
 
 renderOrder();
@@ -435,7 +463,7 @@ renderParts();
 void loadServer();
 void renderSites();
 void renderApply();
-void renderEvents();
+void renderLogs();
 setInterval(loadServer, 15_000);
 setInterval(renderResume, 10_000);
 setInterval(renderSites, 60_000);
