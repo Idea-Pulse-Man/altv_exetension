@@ -1,4 +1,6 @@
 import { hostOf, matchPage, parseAnswers, questionsPrompt } from './helpers.js';
+// The Resume maker: tasks from romva.space's make engine, asked on the AI sites (maker.js, ai-ask.js).
+import './maker.js';
 
 /**
  * Romva Apply (Alt+V) — background worker.
@@ -1196,6 +1198,8 @@ chrome.commands.onCommand.addListener((command, tab) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // The Resume maker's messages are maker.js's to answer.
+  if (String(message?.type ?? '').startsWith('maker-')) return false;
   switch (message?.type) {
     case 'apply-one':
       applyOne(message.bidId, sender.tab).then(sendResponse, (error) => sendResponse({ ok: false, error: error.message }));

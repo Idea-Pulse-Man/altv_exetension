@@ -11,6 +11,25 @@
 
 document.documentElement.dataset.romvaApply = chrome.runtime.getManifest().version;
 
+// The Resume maker (maker.js): the website's Start window asks which computer this
+// browser is ("maker-worker"), and "Run resume" wakes the maker at once ("maker-run").
+document.documentElement.dataset.romvaMaker = '1';
+window.addEventListener('message', (event) => {
+  if (event.source !== window || event.data?.source !== 'romva-site') return;
+  const { type, requestId } = event.data;
+  if (type !== 'maker-run' && type !== 'maker-worker') return;
+  const answer = (result) =>
+    window.postMessage({ source: 'romva-extension', type: `${type}-result`, requestId, ...result }, window.location.origin);
+  try {
+    chrome.runtime.sendMessage({ type }, (result) => {
+      if (chrome.runtime.lastError) answer({ ok: false, error: chrome.runtime.lastError.message });
+      else answer({ ok: true, ...(result ?? {}) });
+    });
+  } catch {
+    answer({ ok: false, error: 'The extension was updated. Refresh this page and try again.' });
+  }
+});
+
 window.addEventListener('message', (event) => {
   if (event.source !== window || event.data?.source !== 'romva-site') return;
   const { type, bidId, requestId } = event.data;
