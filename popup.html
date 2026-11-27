@@ -27,6 +27,14 @@
     ul.events { list-style: none; padding: 0; }
     .job { display: flex; justify-content: space-between; gap: 6px; }
     .job span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .tile { display: flex; gap: 8px; align-items: center; text-align: left; padding: 8px; border-radius: 10px; min-width: 0; }
+    .tile > span:last-child { min-width: 0; }
+    .tile small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+    .logo { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; flex: none; }
+    .logo svg { width: 18px; height: 18px; }
+    .logo.resume { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+    .logo.apply { background: color-mix(in srgb, #3b82f6 18%, transparent); color: #3b82f6; }
   </style>
 </head>
 <body>
@@ -34,6 +42,29 @@
     <h1>Romva Apply</h1>
     <span>Key: <kbd id="shortcut">…</kbd></span>
   </header>
+
+  <section class="tiles">
+    <button class="tile" id="resumeTile" title="Open the dashboard">
+      <span class="logo resume" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" />
+          <path d="M8.5 13h4M8.5 16.5h6" /><path d="M17.5 11.2l.6 1.3 1.3.6-1.3.6-.6 1.3-.6-1.3-1.3-.6 1.3-.6z" fill="currentColor" stroke="none" />
+        </svg>
+      </span>
+      <span><strong>Resume</strong><small id="resumeTileState">…</small></span>
+    </button>
+    <button class="tile" id="applyTile" title="Open the dashboard">
+      <span class="logo apply" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21.5 2.5L10.5 13.5" /><path d="M21.5 2.5l-7 19-4-8-8-4z" />
+        </svg>
+      </span>
+      <span><strong>Apply</strong><small id="applyTileState">…</small></span>
+    </button>
+  </section>
+  <section style="padding-top:0">
+    <button class="primary" id="openDashboard" style="width:100%">Open dashboard</button>
+  </section>
 
   <section>
     <div class="row"><span>Profile</span><span id="account" class="muted">…</span></div>

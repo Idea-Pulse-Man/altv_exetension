@@ -171,10 +171,29 @@ async function poll() {
   }
 }
 
+const SITE_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', deepseek: 'DeepSeek', gemini: 'Gemini' };
+const stepName = (step) => (step === 'letter' ? 'cover letter' : step === 'draft' ? 'draft' : 'Resume');
+
+/** The toolbar icon's hover text: what the Resume maker is doing (its badge is Apply's sign-in count). */
+function title(text) {
+  chrome.action.setTitle({ title: `Romva Apply (Alt+V)\nResume maker: ${text}` }).catch(() => undefined);
+}
+
 async function start(task, worker) {
   const tabId = await openTab(chatUrl(task));
-  await setState({ taskId: task.id, tabId, site: task.site, startedAt: Date.now(), worker });
-  const what = task.step === 'letter' ? 'cover letter' : task.step === 'draft' ? 'draft' : 'Resume';
+  // What the dashboard and the popup show as "Now".
+  await setState({
+    taskId: task.id,
+    tabId,
+    site: task.site,
+    startedAt: Date.now(),
+    worker,
+    number: task.number,
+    company: task.company,
+    step: task.step,
+  });
+  const what = stepName(task.step);
+  title(`#${task.number} ${task.company} — ${what} with ${SITE_NAMES[task.site] ?? task.site}`);
   await note(`#${task.number} ${task.company} — ${what} with ${task.site}${task.attempt > 1 ? ' (again)' : ''}`);
   await loaded(tabId);
   try {
@@ -196,17 +215,20 @@ async function finish(taskId, { answer, error, unavailable = false }) {
   } catch (failed) {
     await note(`could not hand the answer in: ${failed.message}`, 'error');
   }
+  const last = { number: now.number, company: now.company, step: now.step, site: now.site, ok: answer !== undefined, error: error ?? null, at: Date.now() };
   if (unavailable) {
     // Left open to sign in there; the maker waits, longer each time.
     const pauses = Math.min((now.pauses ?? 0) + 1, 6);
     const waitMs = Math.min(10 * 60_000, 30_000 * 2 ** (pauses - 1));
-    await setState({ taskId: null, tabId: null, pauses, pausedUntil: Date.now() + waitMs, signInTab: now.tabId });
+    await setState({ taskId: null, tabId: null, pauses, pausedUntil: Date.now() + waitMs, signInTab: now.tabId, last, waiting: error });
+    title(`waiting — ${error}`);
     await note(`${error} Trying again in ${Math.round(waitMs / 1000)} s.`, 'error');
     await call('/api/maker/status', { method: 'POST', body: { worker, sites: { [now.site]: 'out' }, note: error } }).catch(() => undefined);
     return;
   }
   await closeTab(now.tabId);
-  await setState({ taskId: null, tabId: null, pauses: 0, pausedUntil: 0 });
+  await setState({ taskId: null, tabId: null, pauses: 0, pausedUntil: 0, last, waiting: null });
+  title(answer !== undefined ? `#${now.number} ${now.company} — ${stepName(now.step)} handed in` : `failed — ${error}`);
   if (error) await note(error, 'error');
   void poll();
 }
@@ -223,9 +245,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     case 'maker-note':
       void note(message.text, 'warn');
       return false;
-    case 'maker-run': // "Run resume" on romva.space (site-bridge.js): ask now, and stop waiting out a pause
+    case 'maker-run': // "Run resume" on romva.space (site-bridge.js) or the dashboard: ask now, and stop waiting out a pause
       void (async () => {
-        await setState({ pausedUntil: 0 });
+        await setState({ pausedUntil: 0, waiting: null });
         const signIn = (await state()).signInTab;
         if (signIn) await closeTab(signIn);
         void poll();

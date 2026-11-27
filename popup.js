@@ -180,6 +180,39 @@ async function render() {
   }
 }
 
+/** The two tiles: what the Resume maker and Apply are doing (the dashboard has the rest). */
+async function renderTiles() {
+  const { maker = {} } = await chrome.storage.session.get('maker');
+  const step = maker.step === 'letter' ? 'cover letter' : maker.step === 'draft' ? 'draft' : 'Resume';
+  const resume = $('resumeTileState');
+  if (maker.taskId) {
+    resume.textContent = `#${maker.number ?? '?'} ${maker.company ?? ''} — ${step}`;
+    resume.className = 'ok';
+  } else if (maker.waiting && (maker.pausedUntil ?? 0) > Date.now()) {
+    resume.textContent = `Waiting: ${maker.waiting}`;
+    resume.className = 'warn';
+  } else {
+    resume.textContent = maker.last ? `Last: #${maker.last.number ?? '?'} ${maker.last.ok ? 'done' : 'failed'}` : 'Not working now';
+    resume.className = '';
+  }
+  resume.title = resume.textContent;
+  const { jobs = {} } = await chrome.storage.session.get('jobs');
+  const { parked = {} } = await chrome.storage.local.get('parked');
+  const open = Object.keys(jobs).length;
+  const waiting = Object.keys(parked).length;
+  const apply = $('applyTileState');
+  apply.textContent = open || waiting ? [open ? `${open} filling` : '', waiting ? `${waiting} waiting` : ''].filter(Boolean).join(' · ') : 'Ready';
+  apply.className = waiting ? 'warn' : open ? 'ok' : '';
+}
+
+const openDashboard = () => {
+  chrome.runtime.openOptionsPage();
+  window.close();
+};
+$('resumeTile').addEventListener('click', openDashboard);
+$('applyTile').addEventListener('click', openDashboard);
+$('openDashboard').addEventListener('click', openDashboard);
+
 $('fillTab').addEventListener('click', async () => {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (tab?.id) await send({ type: 'fill-tab', tabId: tab.id });
@@ -201,3 +234,4 @@ $('apiUrl').addEventListener('change', async (event) => {
 
 void render();
 void renderChatgpt();
+void renderTiles();
