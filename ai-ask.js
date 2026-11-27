@@ -354,6 +354,113 @@
     }
   }
 
+  /**
+   * Claude's model (Opus, Sonnet, Haiku…) and Extended thinking, chosen in its
+   * message box in every new chat. Found by the names claude.ai shows, not its
+   * inner names (which change); what cannot be chosen is left as it is.
+   */
+  async function pickClaude({ model = '', thinking }) {
+    const problems = [];
+    const wanted = String(model).trim().toLowerCase();
+    // "opus 5.5" → "opus": a newer version of the same family is taken when the exact one is gone.
+    const family = wanted.split(/\s+/)[0] || '';
+    const MODEL_WORDS = /\b(opus|sonnet|haiku|fable)\b/i;
+    const trigger = () =>
+      document.querySelector('[data-testid="model-selector-dropdown"]') ||
+      Array.from(document.querySelectorAll('button[aria-haspopup="menu"], button[aria-haspopup="listbox"]')).find(
+        (b) => visible(b) && MODEL_WORDS.test(text(b)) && text(b).length < 60,
+      ) ||
+      null;
+    const menus = () => Array.from(document.querySelectorAll('[role="menu"], [role="listbox"]')).filter(visible);
+    const items = () =>
+      menus().flatMap((m) => Array.from(m.querySelectorAll('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]'))).filter(visible);
+    const first = (el) => text(el).split('\n')[0].trim();
+    const current = () => text(trigger()).toLowerCase();
+    const open = async (button) => {
+      for (let i = 0; i < 4 && !menus().length; i += 1) {
+        if (button()) press(button());
+        if (await until(() => menus().length, 1500, 100)) break;
+      }
+      return menus().length > 0;
+    };
+    const close = async () => {
+      for (let i = 0; i < 3 && menus().length; i += 1) {
+        const menu = menus()[menus().length - 1];
+        key(menu.contains(document.activeElement) ? document.activeElement : menu, 'Escape');
+        await until(() => !menus().includes(menu), 1500, 100);
+      }
+    };
+
+    if (wanted) {
+      if (!(await until(trigger, 10_000, 200))) problems.push('its model menu was not found');
+      else if (!current().includes(wanted)) {
+        if (!(await open(trigger))) problems.push('its model menu did not open');
+        else {
+          const find = (words) => items().find((el) => text(el).toLowerCase().includes(words));
+          let item = find(wanted);
+          if (!item) {
+            // The other models may be behind "More models".
+            const more = items().find((el) => /more models/i.test(text(el)));
+            if (more) {
+              press(more);
+              item = await until(() => find(wanted), 2000, 100);
+            }
+          }
+          if (!item && family) item = find(family);
+          if (!item) {
+            problems.push(`it has no model ${model} (it has: ${items().map(first).filter(Boolean).join(', ') || 'nothing'})`);
+          } else {
+            press(item);
+            await until(() => !menus().length || current().includes(family), 3000, 100);
+          }
+          await close();
+          if (item && !current().includes(family)) problems.push(`it did not take ${model}`);
+        }
+      }
+    }
+
+    if (typeof thinking === 'boolean') {
+      const label = /extended thinking/i;
+      const named = (el) => label.test(`${el.getAttribute('aria-label') || ''} ${text(el)}`);
+      const isOn = (el) => {
+        const control = el.matches('[role="switch"], input[type="checkbox"]') ? el : el.querySelector('[role="switch"], input[type="checkbox"]');
+        const state = control?.getAttribute('aria-checked') ?? el.getAttribute('aria-pressed') ?? el.getAttribute('aria-checked') ?? control?.getAttribute('data-state');
+        if (control && control.type === 'checkbox') return control.checked;
+        if (state === 'true' || state === 'checked' || state === 'on') return true;
+        if (state === 'false' || state === 'unchecked' || state === 'off') return false;
+        return null;
+      };
+      const flip = async (el) => {
+        const before = isOn(el);
+        if (before === null) return 'unknown';
+        if (before === thinking) return 'done';
+        press(el);
+        return (await until(() => isOn(el) === thinking, 2000, 100)) ? 'done' : 'failed';
+      };
+      // A switch in the message box itself, else in the model menu, else in the tools menu.
+      let result = 'missing';
+      const direct = Array.from(document.querySelectorAll('button[aria-pressed], [role="switch"]')).find((el) => visible(el) && named(el));
+      if (direct) result = await flip(direct);
+      const tools = () =>
+        document.querySelector('[data-testid="input-menu-tools"]') ||
+        Array.from(document.querySelectorAll('button[aria-haspopup="menu"]')).find(
+          (b) => visible(b) && /tools|search and tools/i.test(b.getAttribute('aria-label') || ''),
+        ) ||
+        null;
+      for (const button of [trigger, tools]) {
+        if (result !== 'missing' || !button()) continue;
+        if (await open(button)) {
+          const item = items().find(named);
+          if (item) result = await flip(item);
+          await close();
+        }
+      }
+      if (result === 'missing') problems.push('its Extended thinking switch was not found');
+      else if (result !== 'done') problems.push(`it did not turn Extended thinking ${thinking ? 'on' : 'off'}`);
+    }
+    return { problems };
+  }
+
   // ------------------------------------------------------------------ the answer
   function readAnswer(site, marker) {
     let anchor = null;
@@ -435,6 +542,10 @@
 
     if (site.modelPicker && (choice.mode || choice.model || choice.effort)) {
       const result = await Promise.race([pickModel(site, choice), sleep(45_000).then(() => ({ problems: ['choosing the model took too long'] }))]);
+      if (result.problems?.length) chrome.runtime.sendMessage({ type: 'maker-note', text: `${site.name}: ${result.problems.join('; ')} — asking with what is chosen` });
+    }
+    if (task.site === 'claude' && (choice.model || typeof choice.thinking === 'boolean')) {
+      const result = await Promise.race([pickClaude(choice), sleep(45_000).then(() => ({ problems: ['choosing the model took too long'] }))]);
       if (result.problems?.length) chrome.runtime.sendMessage({ type: 'maker-note', text: `${site.name}: ${result.problems.join('; ')} — asking with what is chosen` });
     }
     if (task.options?.webSearch && site.searchPill) await until(() => document.querySelector(site.searchPill), 5000);
