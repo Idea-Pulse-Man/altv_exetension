@@ -27,7 +27,8 @@
 
 const POLL = 'romva-maker-poll';
 const BEAT = 'romva-maker-beat';
-const TASK_LIMIT_MS = 15 * 60_000;
+// A little over ai-ask.js's 20 minutes for an answer, so the tab's own limit is reached first.
+const TASK_LIMIT_MS = 22 * 60_000;
 const DEFAULT_API = 'https://www.romva.space';
 
 // ---------------------------------------------------------------------------- settings
@@ -307,7 +308,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     return;
   }
   if (Date.now() - (now.startedAt ?? 0) > TASK_LIMIT_MS) {
-    await finish(now.taskId, { error: 'The AI did not finish answering in 15 minutes.' });
+    await finish(now.taskId, { error: `The AI did not finish answering in ${TASK_LIMIT_MS / 60_000} minutes.` });
     return;
   }
   try {

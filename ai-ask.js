@@ -533,7 +533,8 @@
     return false;
   }
 
-  const ANSWER_TIMEOUT_MS = 12 * 60_000;
+  // ChatGPT on High effort can take 10–15 minutes for a whole Resume: one that slow still finishes.
+  const ANSWER_TIMEOUT_MS = 20 * 60_000;
   const NO_SIGN_MS = 120_000;
 
   async function ask(task) {
