@@ -232,8 +232,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ ok: true, worker: await workerName() });
       })();
       return true;
-    case 'maker-worker': // which computer this is, for the website's Start window
-      void workerName().then((worker) => sendResponse({ worker }));
+    case 'maker-worker': // which computer this is, and its token's Profile, for the website's Start window
+      void (async () => {
+        const worker = await workerName();
+        // The token works for one Profile: the Start window must choose that one.
+        const me = await call('/api/auth/me').catch(() => null);
+        const profile = me?.token?.profile ?? null;
+        sendResponse({ worker, profile: profile ? { id: profile.id, name: profile.name } : null });
+      })();
       return true;
     default:
       return false;
