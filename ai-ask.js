@@ -120,6 +120,21 @@
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+  /**
+   * A message to Romva Apply's background. After the extension is reloaded or
+   * updated, a tab still running the old copy of this script is cut off from it
+   * ("Extension context invalidated"), and Chrome would list each send as an
+   * error: such a send is dropped instead.
+   */
+  function tell(message) {
+    try {
+      const sent = chrome.runtime.sendMessage(message);
+      if (sent && typeof sent.catch === 'function') sent.catch(() => {});
+    } catch {
+      // Cut off from the extension: there is no one to tell.
+    }
+  }
+
   /** Resolves on the next change to the page, or after `ms` — not slowed down in a background tab. */
   function nextChange(ms) {
     return new Promise((resolve) => {
@@ -542,11 +557,11 @@
 
     if (site.modelPicker && (choice.mode || choice.model || choice.effort)) {
       const result = await Promise.race([pickModel(site, choice), sleep(45_000).then(() => ({ problems: ['choosing the model took too long'] }))]);
-      if (result.problems?.length) chrome.runtime.sendMessage({ type: 'maker-note', text: `${site.name}: ${result.problems.join('; ')} — asking with what is chosen` });
+      if (result.problems?.length) tell({ type: 'maker-note', text: `${site.name}: ${result.problems.join('; ')} — asking with what is chosen` });
     }
     if (task.site === 'claude' && (choice.model || typeof choice.thinking === 'boolean')) {
       const result = await Promise.race([pickClaude(choice), sleep(45_000).then(() => ({ problems: ['choosing the model took too long'] }))]);
-      if (result.problems?.length) chrome.runtime.sendMessage({ type: 'maker-note', text: `${site.name}: ${result.problems.join('; ')} — asking with what is chosen` });
+      if (result.problems?.length) tell({ type: 'maker-note', text: `${site.name}: ${result.problems.join('; ')} — asking with what is chosen` });
     }
     if (task.options?.webSearch && site.searchPill) await until(() => document.querySelector(site.searchPill), 5000);
     for (const [name, label] of Object.entries(site.toggles ?? {})) {
@@ -590,9 +605,9 @@
   window.__romvaMakerAsk = async (task) => {
     try {
       const answer = await ask(task);
-      chrome.runtime.sendMessage({ type: 'maker-answer', taskId: task.id, answer });
+      tell({ type: 'maker-answer', taskId: task.id, answer });
     } catch (error) {
-      chrome.runtime.sendMessage({
+      tell({
         type: 'maker-error',
         taskId: task.id,
         reason: error?.message || String(error),
