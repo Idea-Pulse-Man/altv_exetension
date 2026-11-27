@@ -6,7 +6,8 @@
  *
  *   GET  /api/maker/next?worker=…       a task, or none (asked every 30 s while idle,
  *                                       right after each answer, and at once on "Run"
- *                                       from the website: site-bridge.js)
+ *                                       from the website: site-bridge.js); `notice`:
+ *                                       why romva.space stopped this computer
  *   POST /api/maker/tasks/:id/answer    the answer        /failed   why not
  *   POST /api/maker/tasks/:id/heartbeat every minute while an answer is being written
  *   POST /api/maker/status              which AI sites are signed in, and why it waits
@@ -161,8 +162,9 @@ async function poll() {
   polling = true;
   try {
     const worker = await workerName();
-    const { task } = (await call(`/api/maker/next?worker=${encodeURIComponent(worker)}`)) ?? {};
+    const { task, notice } = (await call(`/api/maker/next?worker=${encodeURIComponent(worker)}`)) ?? {};
     if (task) await start(task, worker);
+    else await stopNotice(notice);
   } catch (error) {
     // No token yet, romva.space unreachable, or this computer not started: quiet, the alarm asks again.
     if (error?.status && error.status !== 401 && error.status !== 404) console.warn('Resume maker:', error.message);
@@ -172,7 +174,23 @@ async function poll() {
 }
 
 const SITE_NAMES = { chatgpt: 'ChatGPT', claude: 'Claude', deepseek: 'DeepSeek', gemini: 'Gemini' };
-const stepName = (step) => (step === 'letter' ? 'cover letter' : step === 'draft' ? 'draft' : 'Resume');
+const stepName = (step) => (step === 'letter' ? 'cover letter' : step === 'draft' ? 'Step 1' : 'Resume');
+/** The step in words, as romva.space names it ("Step 1 of 2 · information", "Step 2 of 2 · Resume", "Resume", "Cover letter"). */
+const stepText = (task) => task.label || stepName(task.step);
+
+/**
+ * Why romva.space stopped this computer (its Profile has no prompts for the
+ * Start window's Method): into the log once, and the toolbar's hover text.
+ */
+async function stopNotice(notice) {
+  const now = await state();
+  if ((notice ?? null) === (now.notice ?? null)) return;
+  await setState({ notice: notice ?? null });
+  if (notice) {
+    title(`stopped — ${notice}`);
+    await note(`Stopped by romva.space: ${notice}`, 'error');
+  }
+}
 
 /** The toolbar icon's hover text: what the Resume maker is doing (its badge is Apply's sign-in count). */
 function title(text) {
@@ -191,8 +209,10 @@ async function start(task, worker) {
     number: task.number,
     company: task.company,
     step: task.step,
+    label: task.label ?? null,
+    notice: null,
   });
-  const what = stepName(task.step);
+  const what = stepText(task);
   title(`#${task.number} ${task.company} — ${what} with ${SITE_NAMES[task.site] ?? task.site}`);
   await note(`#${task.number} ${task.company} — ${what} with ${task.site}${task.attempt > 1 ? ' (again)' : ''}`);
   await loaded(tabId);
@@ -215,7 +235,7 @@ async function finish(taskId, { answer, error, unavailable = false }) {
   } catch (failed) {
     await note(`could not hand the answer in: ${failed.message}`, 'error');
   }
-  const last = { number: now.number, company: now.company, step: now.step, site: now.site, ok: answer !== undefined, error: error ?? null, at: Date.now() };
+  const last = { number: now.number, company: now.company, step: now.step, label: now.label ?? null, site: now.site, ok: answer !== undefined, error: error ?? null, at: Date.now() };
   if (unavailable) {
     // Left open to sign in there; the maker waits, longer each time.
     const pauses = Math.min((now.pauses ?? 0) + 1, 6);
@@ -228,11 +248,11 @@ async function finish(taskId, { answer, error, unavailable = false }) {
   }
   await closeTab(now.tabId);
   await setState({ taskId: null, tabId: null, pauses: 0, pausedUntil: 0, last, waiting: null });
-  title(answer !== undefined ? `#${now.number} ${now.company} — ${stepName(now.step)} handed in` : `failed — ${error}`);
+  title(answer !== undefined ? `#${now.number} ${now.company} — ${stepText(now)} handed in` : `failed — ${error}`);
   if (error) await note(`#${now.number ?? '?'} ${now.company ?? ''} — ${error}`, 'error');
   else {
     const took = Math.max(1, Math.round((Date.now() - (now.startedAt ?? Date.now())) / 60_000));
-    await note(`#${now.number ?? '?'} ${now.company ?? ''} — ${stepName(now.step)} handed in (${took} min)`, 'ok');
+    await note(`#${now.number ?? '?'} ${now.company ?? ''} — ${stepText(now)} handed in (${took} min)`, 'ok');
   }
   void poll();
 }

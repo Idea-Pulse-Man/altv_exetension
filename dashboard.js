@@ -4,8 +4,10 @@
  *
  * - Resume: this computer's Resume maker — what it is doing now (maker.js keeps
  *   it in storage.session "maker"), which AI sites are signed in, and its Start
- *   window: order, start No., and the Resume's and cover letter's AI with that
- *   AI's settings. Start / Stop save them on romva.space for this computer
+ *   window: order, start No., the Method (One step, or Two steps: Step 1 the
+ *   information the Resume needs, Step 2 the Resume), and each line's AI with
+ *   that AI's settings — Start is blocked while the Profile has no prompts for
+ *   the Method. Start / Stop save them on romva.space for this computer
  *   (PUT /api/auto-make/computers/:worker, with the token) — the same as the
  *   website's and the app's Start window. The Profile is the token's.
  * - Apply: the jobs being filled, and those waiting for a sign-in.
@@ -71,8 +73,10 @@ let me = null; // /api/auth/me with the token: its Profile
 let worker = ''; // this computer's name (maker.js)
 let computer = null; // this computer's row on romva.space
 let order = 'up';
+let method = 'one'; // 'one': the Resume prompt; 'two': Step 1 (information) → Step 2 (Resume)
+let prompts = null; // the Profile's prompts (/api/profiles/:id/prompts): what the Method needs
 let touched = false; // the form was changed here: not overwritten by the server's copy
-const parts = { resume: startPart('chatgpt'), letter: startPart('chatgpt') };
+const parts = { draft: startPart('deepseek'), resume: startPart('chatgpt'), letter: startPart('chatgpt') };
 
 /** A line: its AI, and every AI's settings as last set on it (saved ones first). */
 function startPart(site, own, models) {
@@ -86,7 +90,25 @@ const minutes = (from) => {
   const m = Math.max(0, Math.round((Date.now() - from) / 60_000));
   return m < 1 ? 'just now' : `${m} min`;
 };
-const stepName = (step) => (step === 'letter' ? 'cover letter' : step === 'draft' ? 'draft' : 'Resume');
+const stepName = (step) => (step === 'letter' ? 'cover letter' : step === 'draft' ? 'Step 1' : 'Resume');
+/** The step in words, as romva.space names it ("Step 2 of 2 · Resume"…). */
+const stepText = (task) => task.label || stepName(task.step);
+
+/** The lines of the table for the Method: Step 1 and Step 2, or the Resume; then the cover letter. */
+const lines = () =>
+  method === 'two'
+    ? [['draft', 'Step 1 · information'], ['resume', 'Step 2 · Resume'], ['letter', 'Cover letter']]
+    : [['resume', 'Resume'], ['letter', 'Cover letter']];
+
+/** What the Profile lacks for the Method (its prompts, its own template): empty when it can make Resumes that way. */
+function missingPrompts() {
+  if (!prompts) return [];
+  const needs =
+    method === 'two'
+      ? [!prompts.resumeStep1Prompt?.trim() && 'Step 1 prompt', !prompts.resumeStep2Prompt?.trim() && 'Step 2 prompt']
+      : [!prompts.resumePrompt?.trim() && 'Resume prompt'];
+  return [...needs, !prompts.hasOwnTemplate && 'Resume template'].filter(Boolean);
+}
 
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
@@ -118,7 +140,7 @@ function check(label, on, onChange) {
 
 function renderParts() {
   const rows = [];
-  for (const [key, title] of [['resume', 'Resume'], ['letter', 'Cover letter']]) {
+  for (const [key, title] of lines()) {
     const part = parts[key];
     const options = part.bySite[part.site];
     const set = (changes) => {
@@ -169,6 +191,23 @@ function renderParts() {
   $('parts').replaceChildren(...rows);
 }
 
+function renderMethod() {
+  $('methodOne').className = method === 'one' ? 'on' : '';
+  $('methodTwo').className = method === 'two' ? 'on' : '';
+  $('methodNote').textContent =
+    method === 'one'
+      ? "One AI writes the Resume with the Profile's Resume prompt."
+      : "Step 1's AI writes the information the Resume needs (company, role, experience); Step 2's AI writes the Resume from it. Each step uses its own prompt from the Profile.";
+  const missing = missingPrompts();
+  $('promptsMsg').hidden = missing.length === 0;
+  $('promptsMsg').textContent = !missing.length
+    ? ''
+    : method === 'two'
+      ? `This Profile has no ${missing.join(' or ')} for Two steps. Add them on romva.space (Profiles → Prompts & Template), or choose One step.`
+      : `This Profile has no ${missing.join(' or ')} yet. Add it on romva.space (Profiles → Prompts & Template).`;
+  renderParts();
+}
+
 function renderOrder() {
   $('up').className = order === 'up' ? 'on' : '';
   $('down').className = order === 'down' ? 'on' : '';
@@ -184,10 +223,12 @@ function fillForm() {
   const choices = computer.choices ?? {};
   order = computer.order === 'down' ? 'down' : 'up';
   $('startFrom').value = computer.startFrom ? String(computer.startFrom) : '';
+  method = choices.method === 'two' ? 'two' : 'one';
+  parts.draft = startPart(choices.draftAi ?? 'deepseek', choices.parts?.draft, choices.models);
   parts.resume = startPart(choices.ai ?? 'chatgpt', choices.parts?.resume, choices.models);
   parts.letter = startPart(choices.letterAi ?? choices.ai ?? 'chatgpt', choices.parts?.letter, choices.models);
   renderOrder();
-  renderParts();
+  renderMethod();
   // The sign-in chips follow the AIs now chosen.
   void renderSites();
 }
@@ -215,7 +256,7 @@ async function siteState(site) {
 }
 
 async function renderSites() {
-  const used = [...new Set([parts.resume.site, parts.letter.site])];
+  const used = [...new Set(lines().map(([key]) => parts[key].site))];
   const states = await Promise.all(used.map(siteState));
   $('sites').replaceChildren(
     ...used.map((site, i) => {
@@ -240,7 +281,7 @@ async function renderResume() {
   let detail;
   let dot;
   if (maker.taskId) {
-    headline = `#${maker.number ?? '?'} ${maker.company ?? ''} — ${stepName(maker.step)}`;
+    headline = `#${maker.number ?? '?'} ${maker.company ?? ''} — ${stepText(maker)}`;
     detail = `with ${NAMES[maker.site] ?? maker.site} · ${minutes(maker.startedAt ?? Date.now())}`;
     dot = 'busy';
   } else if (maker.waiting && (maker.pausedUntil ?? 0) > Date.now()) {
@@ -260,16 +301,21 @@ async function renderResume() {
     ? el(
         'div',
         { class: maker.last.ok ? 'muted' : 'err', style: 'font-size:12px;margin-top:4px' },
-        `Last: #${maker.last.number ?? '?'} ${maker.last.company ?? ''} — ${stepName(maker.last.step)} ${maker.last.ok ? 'handed in' : `failed: ${maker.last.error ?? ''}`} at ${time(maker.last.at)}`,
+        `Last: #${maker.last.number ?? '?'} ${maker.last.company ?? ''} — ${stepText(maker.last)} ${maker.last.ok ? 'handed in' : `failed: ${maker.last.error ?? ''}`} at ${time(maker.last.at)}`,
       )
     : null;
   now.replaceChildren(el('strong', { textContent: headline }), el('span', { class: 'muted', textContent: detail }), last);
   $('resumeState').textContent = maker.taskId ? 'Working' : running ? 'Running' : 'Stopped';
   setDot('resumeDot', running || maker.taskId ? dot || 'ok' : '');
   $('start').textContent = running ? 'Save and keep running' : 'Start';
-  $('start').disabled = !me || !worker;
+  // Blocked while the Profile has no prompts for the Method (romva.space refuses it too).
+  $('start').disabled = !me || !worker || missingPrompts().length > 0;
   $('stop').disabled = !running;
-  if (computer?.status?.note && !maker.taskId) $('resumeMsg').textContent = computer.status.note;
+  if (computer?.status?.note && !maker.taskId) {
+    // Stopped by romva.space (the Profile lost its prompts), or why it waits.
+    $('resumeMsg').className = computer.status.stopped ? 'msg err' : 'msg muted';
+    $('resumeMsg').textContent = computer.status.stopped ? `Stopped by romva.space: ${computer.status.note}` : computer.status.note;
+  }
 }
 
 // ---------------------------------------------------------------------------- the Apply card
@@ -363,6 +409,8 @@ async function loadServer() {
     $('profile').title = expiresAt ? `The token expires ${expiresAt.toLocaleDateString()}` : '';
     $('who').textContent = profile ? `Resumes and applications for ${profile.name}, on ${(await settings()).apiUrl.replace(/^https?:\/\//, '')}` : '';
     $('tokenNotice').hidden = true;
+    // The Profile's prompts: what the Method needs (the token may read its own Profile's).
+    prompts = profile?.id ? await call(`/api/profiles/${encodeURIComponent(profile.id)}/prompts`).catch(() => null) : null;
     const rows = await call('/api/auto-make/computers');
     computer = (Array.isArray(rows) ? rows : []).find((r) => r.worker === worker) ?? null;
     setDot('computerDot', computer?.online ? 'ok' : computer ? 'warn' : '');
@@ -384,6 +432,7 @@ async function save(running) {
   $('resumeMsg').className = 'msg muted';
   $('resumeMsg').textContent = running ? 'Starting…' : 'Stopping…';
   try {
+    const draft = parts.draft.bySite[parts.draft.site];
     const resume = parts.resume.bySite[parts.resume.site];
     const letter = parts.letter.bySite[parts.letter.site];
     const number = Number($('startFrom').value);
@@ -393,11 +442,18 @@ async function save(running) {
       order,
       startFrom: Number.isInteger(number) && number > 0 ? number : null,
       choices: {
-        method: 'one',
+        method,
         ai: parts.resume.site,
+        draftAi: parts.draft.site,
         letterAi: parts.letter.site,
-        models: { ...SITE_DEFAULTS, [parts.letter.site]: letter, [parts.resume.site]: resume },
-        parts: { resume, letter },
+        // Per AI too, for what reads only that: the Resume's settings win when two lines use one AI.
+        models: {
+          ...SITE_DEFAULTS,
+          ...(method === 'two' ? { [parts.draft.site]: draft } : {}),
+          [parts.letter.site]: letter,
+          [parts.resume.site]: resume,
+        },
+        parts: { draft, resume, letter },
       },
     };
     computer = await call(`/api/auto-make/computers/${encodeURIComponent(worker)}`, { method: 'PUT', body });
@@ -426,6 +482,15 @@ $('down').addEventListener('click', () => {
 $('startFrom').addEventListener('input', () => {
   touched = true;
 });
+for (const [id, value] of [['methodOne', 'one'], ['methodTwo', 'two']]) {
+  $(id).addEventListener('click', () => {
+    touched = true;
+    method = value;
+    renderMethod();
+    void renderSites();
+    void renderResume();
+  });
+}
 $('start').addEventListener('click', () => save(true));
 $('stop').addEventListener('click', () => save(false));
 $('shortcuts').addEventListener('click', () => chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }));

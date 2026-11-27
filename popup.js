@@ -183,7 +183,7 @@ async function render() {
 /** The two tiles: what the Resume maker and Apply are doing (the dashboard has the rest). */
 async function renderTiles() {
   const { maker = {} } = await chrome.storage.session.get('maker');
-  const step = maker.step === 'letter' ? 'cover letter' : maker.step === 'draft' ? 'draft' : 'Resume';
+  const step = maker.label || (maker.step === 'letter' ? 'cover letter' : maker.step === 'draft' ? 'Step 1' : 'Resume');
   const resume = $('resumeTileState');
   if (maker.taskId) {
     resume.textContent = `#${maker.number ?? '?'} ${maker.company ?? ''} — ${step}`;
