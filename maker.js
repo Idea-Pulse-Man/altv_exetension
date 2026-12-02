@@ -21,7 +21,12 @@
  * many run. Each runs in a window of its own ("slot"), one tab per question,
  * closed when it is answered: a window's front tab is not slowed down the way a
  * background tab is. A tab whose site is signed out is left open to sign in
- * there, and the maker waits (30 s, doubling up to 10 minutes).
+ * there (one: the one before is closed), and the maker waits (30 s, doubling up
+ * to 10 minutes). Never more AI tabs than chats running (3.7.2, sweepAiTabs):
+ * before each new chat, after each one ends and every minute while it works,
+ * every ChatGPT / Claude / Gemini / DeepSeek tab in an ordinary window that is
+ * not a running chat's (nor the sign-in tab, nor the one you are looking at)
+ * is closed.
  *
  * storage.session "maker": { tasks: { [taskId]: { tabId, slot, site, startedAt,
  * worker, number, company, step, label } }, windows: { [slot]: windowId },
@@ -203,6 +208,37 @@ async function closeTab(tabId) {
   if (tabId) await chrome.tabs.remove(tabId).catch(() => undefined);
 }
 
+/** Tabs just opened for a task, not noted as its tab yet: never swept meanwhile. */
+const opening = new Set();
+
+/** Every tab of the AI sites the maker chats on. */
+const AI_TABS = ['https://chatgpt.com/*', 'https://chat.openai.com/*', 'https://claude.ai/*', 'https://gemini.google.com/*', 'https://chat.deepseek.com/*'];
+
+/**
+ * No more AI tabs than chats running (the user, 2026-12-02: "only 3 ChatGPT tabs working every time;
+ * when you start a new chat, close the other tabs without a running prompt"). Closed: every ChatGPT /
+ * Claude / Gemini / DeepSeek tab in an ordinary window that is not a running task's (at most 3,
+ * "Resumes at once"). Kept: the running tasks' tabs, the one tab left to sign in while the maker waits
+ * for that, the tab you are looking at, and the form questions' ChatGPT windows (popups, background.js).
+ * Run before each new chat, after each chat ends, and every minute while the maker works.
+ */
+async function sweepAiTabs() {
+  const now = await state();
+  const keep = new Set(running(now).map((task) => task.tabId).filter(Boolean));
+  if (now.signInTab && (now.pausedUntil ?? 0) > Date.now()) keep.add(now.signInTab);
+  const [front] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  // Only tabs in ordinary windows: the form questions' chats are popup windows of their own.
+  const tabs = await chrome.tabs.query({ url: AI_TABS, windowType: 'normal' }).catch(() => []);
+  let closed = 0;
+  for (const tab of tabs) {
+    if (keep.has(tab.id) || opening.has(tab.id) || tab.id === front?.id) continue;
+    await closeTab(tab.id);
+    closed += 1;
+  }
+  if (closed) await note(`Closed ${closed} AI tab(s) with no chat running (at most ${MAX_SLOTS} chats at once)`);
+  return closed;
+}
+
 // ---------------------------------------------------------------------------- the loop
 let polling = false;
 
@@ -266,8 +302,10 @@ function title(text) {
 
 /** The task's tab is opened and noted; the asking goes on by itself, so the next task can start meanwhile. */
 async function start(task, worker) {
+  await sweepAiTabs();
   const slot = freeSlot(await state());
   const tabId = await openTab(chatUrl(task), slot);
+  opening.add(tabId);
   // What the dashboard and the popup show as "Now".
   await setTask(task.id, {
     id: task.id,
@@ -281,6 +319,7 @@ async function start(task, worker) {
     step: task.step,
     label: task.label ?? null,
   });
+  opening.delete(tabId);
   await setState({ notice: null });
   const what = stepText(task);
   title(`#${task.number} ${task.company} — ${what} with ${SITE_NAMES[task.site] ?? task.site}`);
@@ -299,10 +338,14 @@ async function ask(task, tabId) {
 }
 
 /** The task's end: the answer or why not, to romva.space; the tab closed (kept for a sign-in). */
-async function finish(taskId, { answer, error, unavailable = false }) {
+async function finish(taskId, { answer, error, unavailable = false, tabId = null }) {
   const now = await state();
   const task = now.tasks?.[taskId];
-  if (!task) return;
+  if (!task) {
+    // A task no longer worked on here (romva.space gave it up, or it ran out of time): its tab is closed.
+    await closeTab(tabId);
+    return;
+  }
   const worker = task.worker ?? (await workerName());
   try {
     if (answer !== undefined) await call(`/api/maker/tasks/${taskId}/answer`, { method: 'POST', body: { worker, answer } });
@@ -315,6 +358,8 @@ async function finish(taskId, { answer, error, unavailable = false }) {
     // Left open to sign in there; the maker waits, longer each time (the others running finish meanwhile).
     const pauses = Math.min((now.pauses ?? 0) + 1, 6);
     const waitMs = Math.min(10 * 60_000, 30_000 * 2 ** (pauses - 1));
+    // One tab to sign in is enough: the one left before is closed.
+    if (now.signInTab && now.signInTab !== task.tabId) await closeTab(now.signInTab);
     await dropTask(taskId, { pauses, pausedUntil: Date.now() + waitMs, signInTab: task.tabId, last, waiting: error });
     title(`waiting — ${error}`);
     await note(`${error} Trying again in ${Math.round(waitMs / 1000)} s.`, 'error');
@@ -331,6 +376,7 @@ async function finish(taskId, { answer, error, unavailable = false }) {
     const took = Math.max(1, Math.round((Date.now() - (task.startedAt ?? Date.now())) / 60_000));
     await note(`#${task.number ?? '?'} ${task.company ?? ''} — ${stepText(task)} handed in (${took} min)`, 'ok');
   }
+  await sweepAiTabs();
   void poll();
 }
 
@@ -338,10 +384,10 @@ async function finish(taskId, { answer, error, unavailable = false }) {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   switch (message?.type) {
     case 'maker-answer':
-      void finish(message.taskId, { answer: message.answer });
+      void finish(message.taskId, { answer: message.answer, tabId: sender.tab?.id ?? null });
       return false;
     case 'maker-error':
-      void finish(message.taskId, { error: message.reason, unavailable: message.unavailable });
+      void finish(message.taskId, { error: message.reason, unavailable: message.unavailable, tabId: sender.tab?.id ?? null });
       return false;
     case 'maker-note':
       void note(message.text, 'warn');
@@ -375,7 +421,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     return;
   }
   if (alarm.name !== BEAT) return;
-  for (const task of running(await state())) await beat(task);
+  const now = await state();
+  for (const task of running(now)) await beat(task);
+  // While the maker works (or worked in the last half hour): tabs left over (a restart, a lost answer) go.
+  if (running(now).length || Date.now() - (now.last?.at ?? 0) < 30 * 60_000) await sweepAiTabs();
 });
 
 /** Each running task, every minute: still there, not too slow, and romva.space told it is being worked on. */

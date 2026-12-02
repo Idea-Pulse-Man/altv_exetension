@@ -270,6 +270,12 @@ and changes nothing on romva.space.
 - The extension needs access to all sites, to fill forms on any job site.
 - *Romva Resume Maker* (`resume_extension`) makes the Resumes; this extension
   does Apply. They can be installed together.
+- The Resume maker (`maker.js`) never keeps more ChatGPT / Claude / Gemini /
+  DeepSeek tabs than chats running ("Resumes at once", 1–3; 3.7.2): before each
+  new chat, after each one ends and every minute while it works, an AI tab in
+  an ordinary window that is not a running chat's is closed. Kept: one tab to
+  sign in while it waits for that, the tab you are looking at, and the form
+  questions' ChatGPT windows (popups).
 
 ## Files
 
