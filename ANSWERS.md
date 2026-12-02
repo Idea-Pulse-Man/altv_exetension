@@ -22,6 +22,7 @@ General rules:
 |---|---|---|
 | First name, last name, full / legal name | the Profile's | Profile |
 | Preferred name, nickname | the first name | Rule |
+| What is the phonetic spelling of your name? | the full name (never the phone) | Rule |
 | Middle name | left empty | Rule |
 | Suffix (list or box) | **Sr** | Rule |
 | Prefix (Mr., Dr.…) | not set yet (see section 12) | — |
@@ -115,6 +116,7 @@ General rules:
 |---|---|---|
 | Start date / when can you start? / availability to start | **tomorrow**, or the **next Monday** when today is Thursday to Sunday (picked in the calendar); not a past job's "Start date month / year" | Rule |
 | Notice period; "How much notice would you need to give to your current employer?" | the Profile's notice period, else **2 weeks** (never the company's name) | Profile |
+| How quickly are you looking to start a new role? | **Immediately** | Rule |
 | Desired salary / compensation expectations | the middle of the posted range (for $120,000–$180,000: **150000**); none posted: **150000**; a plain number | Resume |
 | Can you work from where you live? (remote) | **Yes** | Rule |
 | When can you work? / preferred hours / shift preference | **I'm flexible** | Rule |
