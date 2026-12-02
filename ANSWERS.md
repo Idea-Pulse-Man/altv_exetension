@@ -46,6 +46,7 @@ General rules:
 | Location, current location, "where are you based?" | **Millbrae, California, United States** (suggestions: Millbrae, else San Francisco Bay Area, else San Francisco) | Rule |
 | Time zone | **Pacific** (America/Los_Angeles); a time zone the site guessed is chosen again | Rule |
 | Have you lived / do you reside in the US (for N years)? | **Yes** | Rule |
+| "We only hire in AZ, CA, CO … WA or WV. Do you live and work in one of these states?" (codes or full names) | **Yes** when California is in the list, else **No** | Rule |
 | Willing to relocate? | **No** | Rule |
 | Preferred / desired work location | from the job post | Resume |
 

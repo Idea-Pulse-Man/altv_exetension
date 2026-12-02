@@ -796,6 +796,12 @@
     }
     // "Do you now or will you in the future require authorization to work in the US?": a citizen needs none.
     if (/\b(require|need)s?\b[^.?]{0,40}\b(authori[sz]ation|visa|work permit)/.test(d)) return 'No';
+    // "We can only hire in AZ, CA, CO … WA or WV. Do you live and work in one of these states?": California in the
+    // list → Yes, else No. Not "willing to relocate to", not "outside of these states".
+    if (/\b(live|living|lives|reside|residing|resident|located|based|work|working)\b/.test(d) && !/relocat|willing|outside|other than|\bnot (in|located|based)\b/.test(d)) {
+      const named = statesNamed(d);
+      if (named.length >= 2) return named.includes(norm(HOME.state)) ? ['Yes', 'Yes, I do'] : ['No', 'No, I do not'];
+    }
     // "Have you lived in the US for at least the last three years?", "Do you currently reside in the U.S.?": the
     // applicant lives in Millbrae, a U.S. citizen. Not "outside the US".
     if (/\b(lived|live|living|resided|reside|residing|resident|based|located)\b[^.?]{0,20}\b(in|within) (the )?(us|u\.s\.?|usa|u\.s\.a\.?|united states)\b/.test(d) && !/outside/.test(d)) {
@@ -2187,6 +2193,23 @@
     pa: 'pennsylvania', ri: 'rhode island', sc: 'south carolina', sd: 'south dakota', tn: 'tennessee', tx: 'texas', ut: 'utah',
     vt: 'vermont', va: 'virginia', wa: 'washington', wv: 'west virginia', wi: 'wisconsin', wy: 'wyoming',
   };
+
+  /**
+   * The U.S. states a question names, as full names: "Arizona, California" and lists of codes ("AZ, CA, CO … WA
+   * or WV"). A lone two-letter word ("in", "or", "me") is not a state: codes count only in a list of two or more.
+   */
+  function statesNamed(text) {
+    const q = ` ${norm(text)} `;
+    const found = new Set();
+    for (const name of Object.values(US_STATES)) {
+      if (new RegExp(`(?<!(west|new|north|south) )\\b${name}\\b`).test(q)) found.add(name);
+    }
+    for (const run of q.match(/\b[a-z]{2}(?:\s*(?:,|\/|\bor\b|\band\b)\s*(?:(?:or|and)\s+)?[a-z]{2}\b)+/g) || []) {
+      const items = run.split(/\s*(?:,|\/|\bor\b|\band\b)\s*/).map((s) => s.trim()).filter(Boolean);
+      if (items.length >= 2 && items.every((s) => US_STATES[s])) for (const s of items) found.add(US_STATES[s]);
+    }
+    return [...found];
+  }
 
   /** "Millbrae, California, United States" from the Profile's city, state and country; else its Location. */
   /** Where the applicant lives, whatever the Profile says: every location question gets this. */
