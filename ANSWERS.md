@@ -138,6 +138,8 @@ General rules:
 | Question | Answer | By |
 |---|---|---|
 | Text messages (SMS) about the application | **Yes, I consent** | Rule |
+| Electronic Signature (a list) | **I consent** | Rule |
+| Data Protection Act (a list) | **I agree** | Rule |
 | I confirm the information is true / accept the privacy notice / terms | **Yes** (ticked) | Resume |
 | Newsletters, marketing, job alerts | **No** | Resume |
 
